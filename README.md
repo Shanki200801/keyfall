@@ -1,0 +1,62 @@
+# Keyfall
+
+A browser piano you play with your computer keyboard, mouse, touch or a MIDI keyboard, with a song player that can find songs in several places.
+
+```sh
+npm install
+npm run dev      # http://localhost:5173, also on your LAN for phones
+npm run build    # static site in dist/
+```
+
+## Playing
+
+| Keys | Action |
+|---|---|
+| `q w e r t y u i o p z x c v b n m , . /` | White keys (`i` = middle C at the default octave) |
+| `2 3 5 6 7 9 0 s d f h j l ; '` | Black keys |
+| `←` `→` or the ◀ ▶ buttons | Move one octave down or up |
+| `Space` | Play or pause the song |
+| `Backspace` | Restart the song |
+
+- **Labels** cycles through four modes: key + note, keys only, note names only, or none.
+- **Sustain** lets notes ring after you release the key.
+- Connected MIDI keyboards work automatically (Web MIDI: Chrome and Edge).
+
+## Songs
+
+**Search** queries all sources in parallel and tags each result with where it came from:
+
+| Source | What it has | How it loads |
+|---|---|---|
+| Built-in | 8 public-domain pieces | Bundled with the app |
+| BitMidi | 100k+ MIDI files (pop, games, TV, classical) | Public API |
+| The Session | Folk tunes in ABC notation | Public API, ABC header built from the tune metadata |
+| Internet Archive | MIDI uploads | Search API, files through archive.org's `/cors/` endpoint |
+
+**Auto-detection.** Whatever you drop, upload, paste or link is identified by its content, not its file extension:
+
+- MIDI (`MThd`)
+- MusicXML (`<score-partwise>`)
+- Compressed MusicXML `.mxl` (a zip; `META-INF/container.xml` points to the score)
+- ABC (`X:` / `K:` headers)
+- Note names, e.g. `C4 E4 G4:2 [C4 E4 G4] R`
+- virtualpiano-style letter sheets, e.g. `t t o o p p o [tu]`
+
+You can also paste song text or a link straight into the search box, or anywhere on the page.
+
+**Modes**:
+
+- **Demo** plays the song for you.
+- **Play Along** scrolls at tempo and scores the notes you hit on time.
+- **Practice** waits until you play each note or chord.
+
+**Parts** chooses which tracks or hands you play. The unchecked parts can play along as backing.
+
+Recently opened songs are kept in `localStorage`.
+
+## Limitations
+
+- MusicXML repeats are not expanded. Grace notes are skipped.
+- Multi-instrument MIDI arrangements enable only the two busiest tracks at first. Use **Parts** to change this.
+- Sources that block cross-origin requests (MuseScore, most MIDI sites) can't be loaded directly. Download the file and drop it in instead.
+- Piano samples: Salamander Grand (CC-BY), loaded from tonejs.github.io. If the samples can't load, a synth is used instead.

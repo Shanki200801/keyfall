@@ -1,0 +1,592 @@
+import './style.css';
+import { Audio } from './audio';
+import { KeyMap, KEY_SPAN } from './keymap';
+import { Piano, type LabelMode } from './piano';
+import { Player, type Mode } from './player';
+import { noteName, type Song } from './song';
+import { importBytes, importText, importUrl } from './importers/detect';
+import { builtinList, searchAll, SOURCES, type SearchResult, type SourceId } from './sources';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const store = {
+  get<T>(k: string, d: T): T {
+    try {
+      const v = localStorage.getItem(`pp:${k}`);
+      return v === null ? d : JSON.parse(v);
+    } catch {
+      return d;
+    }
+  },
+  set(k: string, v: unknown) {
+    try {
+      localStorage.setItem(`pp:${k}`, JSON.stringify(v));
+    } catch {
+      /* storage full or blocked: ignore */
+    }
+  },
+};
+
+const coarse = matchMedia('(pointer: coarse)').matches;
+const audio = new Audio();
+const keymap = new KeyMap();
+const piano = new Piano($('piano'));
+let labelMode: LabelMode = store.get<LabelMode>('labels', coarse ? 'cde' : 'both');
+const held = new Set<number>();
+
+audio.onStatus = (s) => setStatus(s);
+function setStatus(s: string) {
+  $('status').textContent = s;
+}
+
+// ---------------- piano layout ----------------
+function layout() {
+  const w = $('piano').clientWidth || window.innerWidth;
+  const minWhite = w < 520 ? 30 : coarse ? 34 : 38;
+  const count = Math.max(7, Math.min(52, Math.floor(w / minWhite)));
+  piano.setView(count, keymap.base, keymap.base + KEY_SPAN - 1);
+  piano.setLabels(labelMode, (m) => keymap.labelForMidi(m));
+  for (const m of held) piano.setDown(m, true);
+  $('range').textContent = `${noteName(piano.lowMidi)}–${noteName(piano.highMidi)}`;
+}
+new ResizeObserver(layout).observe($('piano'));
+
+function shiftOctave(d: number) {
+  const before = keymap.base;
+  keymap.shift(d);
+  if (keymap.base !== before) layout();
+}
+
+/** Is this note playable right now (mapped key on desktop, visible key on touch)? */
+const reachable = (m: number) =>
+  m >= piano.lowMidi && m <= piano.highMidi && (coarse || keymap.inRange(m));
+
+/** Auto-follow: move the octave so the current chord (and ideally the phrase ahead) is playable. */
+function ensureVisible(midis: number[]) {
+  if (midis.every(reachable)) return;
+  // Semitones playable from a C: the smaller of the visible keys and the keyboard map.
+  const viewSpan = piano.highMidi - piano.lowMidi;
+  const span = Math.min(viewSpan, coarse ? viewSpan : KEY_SPAN - 1);
+  const ahead = [...midis, ...player.upcoming(8)];
+  const set = Math.max(...ahead) - 12 * Math.floor(Math.min(...ahead) / 12) <= span ? ahead : midis;
+  const lo = Math.min(...set), hi = Math.max(...set);
+  let base = 12 * Math.floor(lo / 12);
+  if (hi - base > span) base = 12 * Math.ceil((hi - span) / 12);
+  base = Math.max(12, Math.min(72, base));
+  if (base !== keymap.base) {
+    keymap.base = base;
+    layout();
+  }
+}
+
+// ---------------- playing notes ----------------
+function press(midi: number, vel = 0.8) {
+  if (midi < 21 || midi > 108) return;
+  held.add(midi);
+  audio.noteOn(midi, vel);
+  piano.setDown(midi, true);
+  player.press(midi);
+}
+function release(midi: number) {
+  held.delete(midi);
+  audio.noteOff(midi);
+  piano.setDown(midi, false);
+}
+piano.onPress = (m) => press(m);
+piano.onRelease = release;
+
+const player = new Player($<HTMLCanvasElement>('lane'), {
+  playNote: (m, d, v) => audio.play(m, d, v),
+  label: (m) => keymap.labelForMidi(m),
+  inRange: reachable,
+  labelMode: () => labelMode,
+  setHints: (h) => piano.setHints(h),
+  flash: (m, on) => piano.setDown(m, on || held.has(m)),
+  ensureVisible,
+  onState: updateBar,
+});
+
+// Unlock audio on the first gesture (required by iOS/Chrome autoplay rules).
+const unlock = () => audio.unlock();
+window.addEventListener('pointerdown', unlock, { capture: true });
+window.addEventListener('keydown', unlock, { capture: true });
+
+// ---------------- computer keyboard ----------------
+const typing = (t: EventTarget | null) =>
+  t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && !(t as HTMLInputElement).type?.match(/range|checkbox|button/));
+const codeHeld = new Map<string, number>();
+
+window.addEventListener('keydown', (e) => {
+  if ($<HTMLDialogElement>('library').open || typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+    e.preventDefault();
+    if (!e.repeat) shiftOctave(e.code === 'ArrowLeft' ? -1 : 1);
+    return;
+  }
+  if (e.code === 'Space') {
+    e.preventDefault();
+    if (!e.repeat && player.song) player.toggle();
+    return;
+  }
+  if (e.code === 'Backspace' && player.song) {
+    e.preventDefault();
+    player.seek(0);
+    return;
+  }
+  const midi = keymap.midiForCode(e.code);
+  if (midi === undefined) return;
+  e.preventDefault(); // stops Firefox quick-find on / and '
+  if (e.repeat || codeHeld.has(e.code)) return;
+  codeHeld.set(e.code, midi);
+  press(midi);
+});
+window.addEventListener('keyup', (e) => {
+  const midi = codeHeld.get(e.code);
+  if (midi === undefined) return;
+  codeHeld.delete(e.code);
+  release(midi);
+});
+window.addEventListener('blur', () => {
+  for (const [, m] of codeHeld) release(m);
+  codeHeld.clear();
+});
+
+// ---------------- MIDI keyboards ----------------
+navigator.requestMIDIAccess?.().then(
+  (access) => {
+    const bind = () =>
+      access.inputs.forEach((input) => {
+        input.onmidimessage = (msg) => {
+          const [st, note, vel] = msg.data ?? [];
+          const cmd = st & 0xf0;
+          if (cmd === 0x90 && vel > 0) press(note, vel / 127);
+          else if (cmd === 0x80 || (cmd === 0x90 && vel === 0)) release(note);
+        };
+      });
+    bind();
+    access.onstatechange = bind;
+  },
+  () => {},
+);
+
+// ---------------- toolbar ----------------
+$('oct-down').addEventListener('click', () => shiftOctave(-1));
+$('oct-up').addEventListener('click', () => shiftOctave(1));
+$('btn-sustain').addEventListener('click', () => {
+  audio.setSustain(!audio.sustain);
+  $('btn-sustain').classList.toggle('on', audio.sustain);
+  store.set('sustain', audio.sustain);
+});
+audio.setSustain(store.get('sustain', true));
+$('btn-sustain').classList.toggle('on', audio.sustain);
+
+const LABEL_ORDER: LabelMode[] = ['both', 'qwerty', 'cde', 'none'];
+function applyLabels() {
+  $('labels-ic').textContent = { both: 'Q+C', qwerty: 'QW', cde: 'CDE', none: '—' }[labelMode];
+  piano.setLabels(labelMode, (m) => keymap.labelForMidi(m));
+  store.set('labels', labelMode);
+}
+$('btn-labels').addEventListener('click', () => {
+  labelMode = LABEL_ORDER[(LABEL_ORDER.indexOf(labelMode) + 1) % LABEL_ORDER.length];
+  applyLabels();
+});
+const vol = $<HTMLInputElement>('volume');
+vol.value = String(store.get('volume', 0.8));
+audio.setVolume(Number(vol.value));
+vol.addEventListener('input', () => {
+  audio.setVolume(Number(vol.value));
+  store.set('volume', Number(vol.value));
+});
+
+// ---------------- song bar ----------------
+const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+let lastBar = '';
+function updateBar() {
+  const s = player.song;
+  const key = `${s?.title}|${player.playing}|${player.mode}|${Math.floor(player.pos * 4)}|${player.hits.size}`;
+  if (key === lastBar) return;
+  lastBar = key;
+  $('bar').hidden = !s;
+  $('empty').hidden = !!s;
+  if (!s) return;
+  $('btn-play').textContent = player.playing ? '❚❚' : '▶';
+  $('btn-play').setAttribute('aria-label', player.playing ? 'Pause' : 'Play');
+  $('t-cur').textContent = fmt(player.pos);
+  $('t-dur').textContent = fmt(player.duration);
+  const seek = $<HTMLInputElement>('seek');
+  seek.max = String(player.duration);
+  if (document.activeElement !== seek) seek.value = String(player.pos);
+  document.querySelectorAll<HTMLElement>('#modes button').forEach((b) => b.classList.toggle('on', b.dataset.mode === player.mode));
+  const sc = player.score;
+  $('score').textContent = player.mode === 'demo' || !sc.total ? '' : `${sc.hit}/${sc.total}`;
+}
+
+$('btn-play').addEventListener('click', () => player.toggle());
+$('btn-restart').addEventListener('click', () => player.seek(0));
+$('btn-close').addEventListener('click', () => {
+  player.unload();
+  audio.stopAll();
+  updateBar();
+});
+$('modes').addEventListener('click', (e) => {
+  const m = (e.target as HTMLElement).dataset.mode as Mode | undefined;
+  if (!m) return;
+  player.setMode(m);
+  store.set('mode', m);
+  updateBar();
+});
+player.mode = store.get<Mode>('mode', 'along');
+const seek = $<HTMLInputElement>('seek');
+seek.addEventListener('input', () => player.seek(Number(seek.value)));
+const tempo = $<HTMLInputElement>('tempo');
+tempo.addEventListener('input', () => {
+  player.rate = Number(tempo.value);
+  $('tempo-val').textContent = `${Math.round(player.rate * 100)}%`;
+});
+$('btn-parts').addEventListener('click', () => ($('parts').hidden = !$('parts').hidden));
+
+function renderParts() {
+  const s = player.song!;
+  const box = $('parts');
+  box.replaceChildren();
+  s.tracks.forEach((t, i) => {
+    const l = document.createElement('label');
+    l.className = `part t${i % 4}`;
+    l.innerHTML = `<input type="checkbox"${t.enabled ? ' checked' : ''}> <span class="sw"></span> <span></span> <small>${t.noteCount} notes</small>`;
+    l.querySelectorAll('span')[1].textContent = t.name;
+    l.querySelector('input')!.addEventListener('change', (e) => {
+      t.enabled = (e.target as HTMLInputElement).checked;
+      player.refreshChords();
+    });
+    box.append(l);
+  });
+  const b = document.createElement('label');
+  b.className = 'part backing';
+  b.innerHTML = `<input type="checkbox"${player.backing ? ' checked' : ''}> Play unchecked parts as backing`;
+  b.querySelector('input')!.addEventListener('change', (e) => (player.backing = (e.target as HTMLInputElement).checked));
+  box.append(b);
+  $('btn-parts').hidden = s.tracks.length < 2;
+}
+
+/** On narrow screens, if both hands can't fit on the visible keys, start with just the melody. */
+function fitPartsToScreen(song: Song) {
+  const span = Math.min(piano.highMidi - piano.lowMidi, coarse ? 99 : KEY_SPAN - 1);
+  const on = song.notes.filter((n) => song.tracks[n.track]?.enabled);
+  if (song.tracks.filter((t) => t.enabled).length < 2 || !on.length) return;
+  const lo = Math.min(...on.map((n) => n.midi)), hi = Math.max(...on.map((n) => n.midi));
+  if (hi - 12 * Math.floor(lo / 12) <= span) return;
+  const avg = song.tracks.map((_, i) => {
+    const ns = song.notes.filter((n) => n.track === i);
+    return ns.length ? ns.reduce((a, n) => a + n.midi, 0) / ns.length : -1;
+  });
+  const top = avg.indexOf(Math.max(...avg));
+  song.tracks.forEach((t, i) => (t.enabled = i === top));
+  setStatus('Small screen: playing the melody only. Turn other parts on under Parts.');
+  setTimeout(() => setStatus(''), 5000);
+}
+
+function loadSong(song: Song) {
+  audio.stopAll();
+  fitPartsToScreen(song);
+  player.load(song);
+  $('song-title').textContent = song.title;
+  $('song-sub').textContent = [song.artist, song.source, song.format].filter(Boolean).join(' · ');
+  renderParts();
+  $('parts').hidden = true;
+  lastBar = '';
+  updateBar();
+  addHistory(song);
+  const first = player.chords[0];
+  if (first) ensureVisible(first.notes.map((n) => n.midi));
+  closeLibrary();
+}
+
+// ---------------- history ----------------
+type Packed = { title: string; artist?: string; source: string; format?: string; tracks: Song['tracks']; n: number[][]; d: number };
+const pack = (s: Song): Packed => ({
+  title: s.title, artist: s.artist, source: s.source, format: s.format, tracks: s.tracks, d: s.duration,
+  n: s.notes.map((n) => [+n.t.toFixed(3), +n.dur.toFixed(3), n.midi, +n.vel.toFixed(2), n.track]),
+});
+const unpack = (p: Packed): Song => ({
+  title: p.title, artist: p.artist, source: p.source, format: p.format, tracks: p.tracks, duration: p.d,
+  notes: p.n.map(([t, dur, midi, vel, track]) => ({ t, dur, midi, vel, track })),
+});
+function addHistory(song: Song) {
+  const list = store.get<Packed[]>('history', []).filter((p) => !(p.title === song.title && p.source === song.source));
+  list.unshift(pack(song));
+  // Drop old entries until it fits in storage.
+  for (let n = Math.min(list.length, 20); n > 0; n--) {
+    try {
+      localStorage.setItem('pp:history', JSON.stringify(list.slice(0, n)));
+      break;
+    } catch {
+      /* too big: try fewer */
+    }
+  }
+}
+
+// ---------------- library dialog ----------------
+const lib = $<HTMLDialogElement>('library');
+const q = $<HTMLInputElement>('q');
+function openLibrary(tab = 'search') {
+  showTab(tab);
+  if (!lib.open) lib.showModal();
+  if (tab === 'search' && !coarse) q.focus();
+  if (!q.value) renderDefaultResults();
+}
+function closeLibrary() {
+  if (lib.open) lib.close();
+  libMsg('');
+}
+$('btn-songs').addEventListener('click', () => openLibrary());
+$('lib-close').addEventListener('click', closeLibrary);
+lib.addEventListener('click', (e) => e.target === lib && closeLibrary());
+
+function showTab(tab: string) {
+  document.querySelectorAll<HTMLElement>('.lib-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+  document.querySelectorAll<HTMLElement>('[data-pane]').forEach((p) => (p.hidden = p.dataset.pane !== tab));
+  if (tab === 'history') renderHistory();
+  libMsg('');
+}
+document.querySelector('.lib-tabs')!.addEventListener('click', (e) => {
+  const t = (e.target as HTMLElement).dataset.tab;
+  if (t) showTab(t);
+});
+function libMsg(s: string, err = false) {
+  const el = $('lib-msg');
+  el.textContent = s;
+  el.classList.toggle('err', err);
+}
+
+// Source filters
+let enabled = new Set<SourceId>(store.get<SourceId[]>('sources', Object.keys(SOURCES) as SourceId[]));
+function renderFilters() {
+  const box = $('src-filters');
+  box.replaceChildren();
+  for (const [id, s] of Object.entries(SOURCES) as [SourceId, (typeof SOURCES)[SourceId]][]) {
+    const b = document.createElement('button');
+    b.className = `chip src-${id}${enabled.has(id) ? ' on' : ''}`;
+    b.textContent = s.label;
+    b.title = s.hint;
+    b.addEventListener('click', () => {
+      enabled.has(id) ? enabled.delete(id) : enabled.add(id);
+      if (!enabled.size) enabled.add(id);
+      store.set('sources', [...enabled]);
+      renderFilters();
+      runSearch();
+    });
+    box.append(b);
+  }
+}
+renderFilters();
+
+function resultRow(r: SearchResult) {
+  const row = document.createElement('div');
+  row.className = 'result';
+  const btn = document.createElement('button');
+  btn.className = 'result-main';
+  btn.innerHTML = `<span class="badge src-${r.source}"></span><span class="rt"><b></b><small></small></span>`;
+  btn.querySelector('.badge')!.textContent = SOURCES[r.source].label;
+  btn.querySelector('b')!.textContent = r.title;
+  btn.querySelector('small')!.textContent = r.subtitle ?? '';
+  btn.addEventListener('click', async () => {
+    row.classList.add('loading');
+    libMsg(`Loading “${r.title}”…`);
+    try {
+      loadSong(await r.load());
+    } catch (e) {
+      libMsg(`Couldn't load: ${(e as Error).message}`, true);
+    } finally {
+      row.classList.remove('loading');
+    }
+  });
+  row.append(btn);
+  if (r.link) {
+    const a = document.createElement('a');
+    a.href = r.link;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.className = 'ext';
+    a.title = 'Open source page';
+    a.textContent = '↗';
+    row.append(a);
+  }
+  return row;
+}
+
+function renderDefaultResults() {
+  const box = $('results');
+  box.replaceChildren();
+  const recent = store.get<Packed[]>('history', []).slice(0, 4);
+  if (recent.length) {
+    box.append(heading('Recent'));
+    for (const p of recent) box.append(historyRow(p));
+  }
+  box.append(heading('Built-in'));
+  for (const r of builtinList()) box.append(resultRow(r));
+}
+const heading = (t: string) => Object.assign(document.createElement('h3'), { textContent: t });
+
+let searchCtl: AbortController | undefined;
+let searchTimer = 0;
+q.addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  searchTimer = window.setTimeout(runSearch, 350);
+});
+q.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    clearTimeout(searchTimer);
+    runSearch();
+  }
+});
+
+/** "Auto find": a pasted link or song text in the search box imports directly. */
+async function runSearch() {
+  const text = q.value.trim();
+  searchCtl?.abort();
+  if (!text) return renderDefaultResults();
+  showTab('search');
+  if (/^https?:\/\/\S+$/.test(text)) {
+    libMsg('Loading link…');
+    try {
+      return loadSong(await importUrl(text));
+    } catch (e) {
+      return libMsg((e as Error).message, true);
+    }
+  }
+  if (text.includes('\n') || /^X:|<score-partwise/.test(text)) {
+    try {
+      return loadSong(importText(text));
+    } catch {
+      /* not song text: fall through to search */
+    }
+  }
+  const ctl = (searchCtl = new AbortController());
+  const box = $('results');
+  box.replaceChildren();
+  const groups = new Map<SourceId, HTMLElement>();
+  for (const id of Object.keys(SOURCES) as SourceId[]) {
+    if (!enabled.has(id)) continue;
+    const g = document.createElement('section');
+    g.className = 'group';
+    g.append(heading(SOURCES[id].label), Object.assign(document.createElement('p'), { className: 'muted', textContent: 'Searching…' }));
+    groups.set(id, g);
+    box.append(g);
+  }
+  await searchAll(text, [...enabled], (src, res) => {
+    if (ctl.signal.aborted) return;
+    const g = groups.get(src)!;
+    g.querySelector('p')?.remove();
+    if (res instanceof Error) {
+      g.append(Object.assign(document.createElement('p'), { className: 'muted', textContent: `Unavailable right now (${res.message})` }));
+    } else if (!res.length) {
+      g.append(Object.assign(document.createElement('p'), { className: 'muted', textContent: 'No matches' }));
+    } else for (const r of res) g.append(resultRow(r));
+  }, ctl.signal);
+}
+
+function historyRow(p: Packed) {
+  const row = resultRow({
+    id: `h:${p.title}`,
+    title: p.title,
+    subtitle: [p.artist, p.source, p.format].filter(Boolean).join(' · '),
+    source: 'builtin',
+    load: async () => unpack(p),
+  });
+  const badge = row.querySelector('.badge')!;
+  badge.textContent = 'Recent';
+  badge.className = 'badge';
+  return row;
+}
+function renderHistory() {
+  const box = $('history');
+  box.replaceChildren();
+  const list = store.get<Packed[]>('history', []);
+  if (!list.length) box.append(Object.assign(document.createElement('p'), { className: 'muted', textContent: 'Songs you open appear here.' }));
+  for (const p of list) {
+    box.append(historyRow(p));
+  }
+}
+
+// Import pane
+async function loadFile(f: File) {
+  libMsg(`Reading ${f.name}…`);
+  try {
+    loadSong(importBytes(await f.arrayBuffer(), f.name, 'File'));
+  } catch (e) {
+    if (!lib.open) openLibrary('import');
+    libMsg(`Couldn't read ${f.name}: ${(e as Error).message}`, true);
+  }
+}
+$<HTMLInputElement>('file').addEventListener('change', (e) => {
+  const f = (e.target as HTMLInputElement).files?.[0];
+  if (f) loadFile(f);
+  (e.target as HTMLInputElement).value = '';
+});
+$('url-go').addEventListener('click', async () => {
+  const u = $<HTMLInputElement>('url').value.trim();
+  if (!u) return;
+  libMsg('Downloading…');
+  try {
+    loadSong(await importUrl(u));
+  } catch (e) {
+    libMsg((e as Error).message, true);
+  }
+});
+const paste = $<HTMLTextAreaElement>('paste');
+paste.addEventListener('input', () => {
+  try {
+    const s = importText(paste.value);
+    $('detected').textContent = `Detected: ${s.format} · ${s.notes.length} notes`;
+  } catch {
+    $('detected').textContent = paste.value.trim() ? 'Not recognised yet' : '';
+  }
+});
+$('paste-go').addEventListener('click', () => {
+  try {
+    loadSong(importText(paste.value));
+  } catch (e) {
+    libMsg((e as Error).message, true);
+  }
+});
+
+// Drag & drop anywhere, and paste anywhere (outside inputs).
+let dragDepth = 0;
+window.addEventListener('dragenter', (e) => {
+  if (!e.dataTransfer?.types.includes('Files')) return;
+  dragDepth++;
+  $('dropzone').hidden = false;
+});
+window.addEventListener('dragleave', () => {
+  if (--dragDepth <= 0) {
+    dragDepth = 0;
+    $('dropzone').hidden = true;
+  }
+});
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dragDepth = 0;
+  $('dropzone').hidden = true;
+  const f = e.dataTransfer?.files?.[0];
+  if (f) loadFile(f);
+});
+window.addEventListener('paste', (e) => {
+  if (typing(e.target) || lib.open) return;
+  const text = e.clipboardData?.getData('text') ?? '';
+  if (!text.trim()) return;
+  e.preventDefault();
+  if (/^https?:\/\/\S+$/.test(text.trim())) {
+    importUrl(text.trim()).then(loadSong, (err) => setStatus(err.message));
+    return;
+  }
+  try {
+    loadSong(importText(text));
+  } catch (err) {
+    setStatus(`Paste: ${(err as Error).message}`);
+  }
+});
+
+// ---------------- boot ----------------
+applyLabels();
+layout();
+updateBar();

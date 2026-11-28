@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0d12" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%232dd4bf%22/%3E%3Ctext x=%2216%22 y=%2224%22 font-size=%2220%22 text-anchor=%22middle%22 fill=%22%23062a26%22%3E♪%3C/text%3E%3C/svg%3E" />
+    <title>Keyfall</title>
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand"><span class="logo">♪</span><span class="name">Keyfall</span></div>
+      <nav class="tools">
+        <button id="btn-songs" class="tool primary" title="Songs"><span class="ic">♫</span><span>Songs</span></button>
+        <button id="btn-sustain" class="tool on" title="Sustain"><span class="ic">◉</span><span>Sustain</span></button>
+        <button id="btn-labels" class="tool" title="Key labels: keys + notes / keys / notes / none"><span class="ic" id="labels-ic">QW</span><span>Labels</span></button>
+        <label class="tool vol" title="Volume"><span class="ic">🔊</span><input id="volume" type="range" min="0" max="1" step="0.01" value="0.8" aria-label="Volume" /></label>
+      </nav>
+      <span id="status" class="status" role="status"></span>
+    </header>
+
+    <section id="bar" class="bar" hidden>
+      <div class="bar-row">
+        <button id="btn-close" class="icon" title="Close song" aria-label="Close song">‹</button>
+        <button id="btn-play" class="icon play" title="Play / pause (Space)" aria-label="Play">▶</button>
+        <button id="btn-restart" class="icon" title="Restart (Backspace)" aria-label="Restart">↺</button>
+        <div class="seg" id="modes" role="radiogroup" aria-label="Mode">
+          <button data-mode="demo" title="Listen: the song plays itself">Demo</button>
+          <button data-mode="along" title="Song scrolls at tempo; play along">Play Along</button>
+          <button data-mode="practice" title="Waits for you to play each note">Practice</button>
+        </div>
+        <div class="song-title"><b id="song-title"></b><small id="song-sub"></small></div>
+        <div class="bar-right">
+          <label class="tempo" title="Tempo">⏱ <input id="tempo" type="range" min="0.25" max="1.5" step="0.05" value="1" aria-label="Tempo" /><span id="tempo-val">100%</span></label>
+          <button id="btn-parts" class="chip" title="Choose which parts you play">Parts</button>
+          <span id="score" class="score"></span>
+        </div>
+      </div>
+      <div class="bar-row seek">
+        <span id="t-cur">0:00</span>
+        <input id="seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="Seek" />
+        <span id="t-dur">0:00</span>
+      </div>
+      <div id="parts" class="parts" hidden></div>
+    </section>
+
+    <main class="stage">
+      <canvas id="lane" class="lane"></canvas>
+      <div id="empty" class="empty">
+        <p class="big">Play with your keyboard, mouse or fingers.</p>
+        <p><kbd>q</kbd>–<kbd>/</kbd> white keys · <kbd>2</kbd> <kbd>3</kbd> <kbd>5</kbd>… black keys · <kbd>←</kbd> <kbd>→</kbd> move octave</p>
+        <p>Open <b>Songs</b> to search BitMidi, The Session and Internet Archive, or drop in a MIDI, MusicXML or ABC file, or paste a letter sheet anywhere on the page.</p>
+      </div>
+    </main>
+
+    <div class="keyboard-wrap">
+      <button id="oct-down" class="oct" aria-label="Octave down" title="Octave down (←)">◀</button>
+      <div id="piano" class="piano"></div>
+      <button id="oct-up" class="oct" aria-label="Octave up" title="Octave up (→)">▶</button>
+      <span id="range" class="range"></span>
+    </div>
+
+    <dialog id="library" class="library">
+      <div class="lib-head">
+        <input id="q" type="search" placeholder="Search songs, artists, tunes…" autocomplete="off" enterkeyhint="search" />
+        <button id="lib-close" class="icon" aria-label="Close">✕</button>
+      </div>
+      <div class="lib-tabs" role="tablist">
+        <button data-tab="search" class="on">Search</button>
+        <button data-tab="import">Import</button>
+        <button data-tab="history">Recent</button>
+      </div>
+      <div class="lib-body">
+        <div data-pane="search">
+          <div id="src-filters" class="filters"></div>
+          <div id="results" class="results"></div>
+        </div>
+        <div data-pane="import" hidden>
+          <label id="drop" class="drop">
+            <input id="file" type="file" accept=".mid,.midi,.kar,.xml,.musicxml,.mxl,.abc,.txt" hidden />
+            <b>Drop a file or tap to browse</b>
+            <small>MIDI · MusicXML (.xml/.musicxml/.mxl) · ABC · text. The format is detected automatically.</small>
+          </label>
+          <div class="field">
+            <label for="url">From a link</label>
+            <div class="row"><input id="url" type="url" placeholder="https://…/song.mid" /><button id="url-go" class="chip">Load</button></div>
+          </div>
+          <div class="field">
+            <label for="paste">Paste notes</label>
+            <textarea id="paste" rows="6" placeholder="Letter sheet:   t t o o p p o   [tu] y
+Note names:     C4 E4 G4:2 [C4 E4 G4]
+ABC:            X:1 / K:G / GABc dedB…
+MusicXML:       <score-partwise…"></textarea>
+            <div class="row"><span id="detected" class="muted"></span><button id="paste-go" class="chip primary">Load</button></div>
+          </div>
+        </div>
+        <div data-pane="history" hidden><div id="history" class="results"></div></div>
+      </div>
+      <p id="lib-msg" class="lib-msg" role="status"></p>
+    </dialog>
+    <div id="dropzone" class="dropzone" hidden><b>Drop to load song</b></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

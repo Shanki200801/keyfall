@@ -1,0 +1,325 @@
+import { noteName, toChords, type Chord, type Song } from './song';
+import type { LabelMode } from './piano';
+
+export type Mode = 'demo' | 'along' | 'practice';
+
+export interface PlayerHost {
+  playNote(midi: number, dur: number, vel: number): void;
+  label(midi: number): string | undefined; // QWERTY label if reachable
+  inRange(midi: number): boolean;
+  labelMode(): LabelMode;
+  setHints(h: Map<number, number>): void;
+  flash(midi: number, on: boolean): void;
+  ensureVisible(midis: number[]): void;
+  onState(): void; // play/pause/time changed
+}
+
+const TRACK_COLORS = ['#2dd4bf', '#f59e0b', '#a78bfa', '#f472b6'];
+
+export class Player {
+  song?: Song;
+  chords: Chord[] = [];
+  mode: Mode = 'along';
+  playing = false;
+  rate = 1; // tempo multiplier
+  backing = true; // play disabled tracks automatically
+  pos = 0; // song seconds
+  hits = new Set<number>(); // note indices played correctly
+  private noteIndex = new Map<object, number>();
+  private wait = -1; // practice: index of chord being waited on
+  private pending = new Set<number>();
+  private lastFrame = 0;
+  private nextSched = 0; // index into song.notes for the scheduler
+  private canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private flashed = new Map<number, number>(); // midi -> until pos
+  pxPerSec = 150;
+
+  private host: PlayerHost;
+  constructor(canvas: HTMLCanvasElement, host: PlayerHost) {
+    this.host = host;
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d')!;
+    const loop = (ts: number) => {
+      this.tick(ts);
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  }
+
+  load(song: Song) {
+    this.song = song;
+    this.noteIndex = new Map(song.notes.map((n, i) => [n, i]));
+    this.refreshChords();
+    // Space letters out for dense songs: aim for ~34px between typical neighbouring chords.
+    const gaps = this.chords.slice(1).map((c, i) => c.t - this.chords[i].t).filter((g) => g > 0.02).sort((a, b) => a - b);
+    const typical = gaps[Math.floor(gaps.length * 0.25)] ?? 0.3;
+    this.pxPerSec = Math.max(120, Math.min(420, 34 / typical));
+    this.seek(0);
+  }
+
+  refreshChords() {
+    if (!this.song) return;
+    this.chords = toChords(this.song);
+    this.seek(this.pos);
+  }
+
+  unload() {
+    this.pause();
+    this.song = undefined;
+    this.chords = [];
+    this.host.setHints(new Map());
+  }
+
+  get duration() {
+    return this.song?.duration ?? 0;
+  }
+
+  play() {
+    if (!this.song) return;
+    if (this.pos >= this.duration) this.seek(0);
+    this.playing = true;
+    this.lastFrame = 0;
+    this.host.onState();
+  }
+  pause() {
+    this.playing = false;
+    this.host.onState();
+  }
+  toggle() {
+    this.playing ? this.pause() : this.play();
+  }
+
+  setMode(m: Mode) {
+    this.mode = m;
+    this.seek(this.pos);
+  }
+
+  seek(t: number) {
+    this.pos = Math.max(0, Math.min(t, this.duration));
+    this.hits.clear();
+    const notes = this.song?.notes ?? [];
+    this.nextSched = notes.findIndex((n) => n.t >= this.pos - 1e-6);
+    if (this.nextSched < 0) this.nextSched = notes.length;
+    this.wait = -1;
+    this.pending.clear();
+    this.updateHints();
+    this.host.onState();
+  }
+
+  /** Index of the first chord at or after `t`. */
+  private chordAt(t: number) {
+    const i = this.chords.findIndex((c) => c.t >= t - 1e-6);
+    return i < 0 ? this.chords.length : i;
+  }
+
+  /** User pressed a key (keyboard, mouse, touch or MIDI). */
+  press(midi: number) {
+    if (!this.song) return;
+    if (this.mode === 'practice') {
+      const i = this.wait >= 0 ? this.wait : this.nextOpen();
+      const c = this.chords[i];
+      // Accept presses while waiting, or slightly early.
+      if (c && (this.wait >= 0 || c.t - this.pos < 0.35)) {
+        const n = c.notes.find((n) => n.midi === midi);
+        if (n) {
+          this.hits.add(this.noteIndex.get(n)!);
+          if (this.wait < 0) {
+            this.wait = i;
+            this.pending = this.unplayed(c);
+          }
+          this.pending.delete(midi);
+          if (!this.pending.size) this.release();
+        }
+      }
+    } else if (this.mode === 'along') {
+      // Mark the nearest matching note within a timing window as hit.
+      const win = 0.3 * this.rate;
+      for (const c of this.chords) {
+        if (c.t > this.pos + win) break;
+        if (c.t < this.pos - win) continue;
+        const n = c.notes.find((n) => n.midi === midi);
+        if (n) {
+          this.hits.add(this.noteIndex.get(n)!);
+          break;
+        }
+      }
+    }
+  }
+
+  private release() {
+    // Chord complete: move on.
+    // If the chord was played early, time keeps flowing smoothly up to it;
+    // tick() sees every note as hit and passes straight through.
+    this.wait = -1;
+    this.pending.clear();
+    if (!this.playing) this.play();
+    this.updateHints();
+  }
+
+  /** MIDI notes of the next `n` chords after the playhead. */
+  upcoming(n: number) {
+    const i = this.chordAt(this.pos);
+    return this.chords.slice(i, i + n).flatMap((c) => c.notes.map((x) => x.midi));
+  }
+
+  /** Practice: first chord at/after the playhead that still has unplayed notes. */
+  private nextOpen() {
+    let i = this.chordAt(this.pos);
+    while (i < this.chords.length && !this.unplayed(this.chords[i]).size) i++;
+    return i;
+  }
+  private unplayed(c: Chord) {
+    return new Set(c.notes.filter((n) => !this.hits.has(this.noteIndex.get(n)!)).map((n) => n.midi));
+  }
+
+  get score() {
+    let hit = 0, total = 0;
+    for (const c of this.chords) {
+      if (c.t > this.pos + 0.01) break;
+      total += c.notes.length;
+      for (const n of c.notes) if (this.hits.has(this.noteIndex.get(n)!)) hit++;
+    }
+    return { hit, total };
+  }
+
+  private tick(ts: number) {
+    const dt = this.lastFrame ? Math.min((ts - this.lastFrame) / 1000, 0.1) : 0;
+    this.lastFrame = ts;
+    if (this.song && this.playing) {
+      let next = this.pos + dt * this.rate;
+      if (this.mode === 'practice') {
+        // Stop at the next chord until it's played.
+        const i = this.wait >= 0 ? this.wait : this.nextOpen();
+        const c = this.chords[i];
+        if (c && next >= c.t) {
+          next = c.t;
+          if (this.wait < 0) {
+            this.wait = i;
+            this.pending = this.unplayed(c);
+            this.host.ensureVisible(c.notes.map((n) => n.midi));
+          }
+        }
+      }
+      this.schedule(this.pos, next);
+      this.pos = next;
+      if (this.pos >= this.duration) {
+        this.pos = this.duration;
+        this.pause();
+      }
+      this.updateHints();
+      this.host.onState();
+    }
+    this.draw();
+  }
+
+  /** Fire notes whose start lies in (from, to]. */
+  private schedule(from: number, to: number) {
+    const notes = this.song!.notes;
+    while (this.nextSched < notes.length && notes[this.nextSched].t <= to + 1e-6) {
+      const n = notes[this.nextSched++];
+      if (n.t < from - 1e-6) continue;
+      const enabled = this.song!.tracks[n.track]?.enabled;
+      const auto = this.mode === 'demo' ? enabled : !enabled && this.backing;
+      if (auto) {
+        this.host.playNote(n.midi, n.dur / this.rate, n.vel);
+        if (enabled) {
+          this.host.flash(n.midi, true);
+          this.flashed.set(n.midi, n.t + Math.max(n.dur * 0.9, 0.08));
+        }
+      }
+    }
+    for (const [m, until] of this.flashed)
+      if (to >= until) {
+        this.host.flash(m, false);
+        this.flashed.delete(m);
+      }
+  }
+
+  private lastHintKey = '';
+  private updateHints() {
+    const hints = new Map<number, number>();
+    if (this.song && this.mode !== 'demo') {
+      if (this.mode === 'practice') {
+        const c = this.chords[this.wait >= 0 ? this.wait : this.nextOpen()];
+        if (c) for (const n of c.notes) if (this.wait >= 0 ? this.pending.has(n.midi) : !this.hits.has(this.noteIndex.get(n)!)) hints.set(n.midi, n.track);
+      } else {
+        const i = this.chordAt(this.pos - 0.05);
+        const c = this.chords[i];
+        if (c && c.t - this.pos < 0.6 * this.rate) for (const n of c.notes) hints.set(n.midi, n.track);
+      }
+    }
+    const key = [...hints].join();
+    if (key !== this.lastHintKey) {
+      this.lastHintKey = key;
+      this.host.setHints(hints);
+      if (hints.size) this.host.ensureVisible([...hints.keys()]);
+    }
+  }
+
+  // ---------- lane rendering ----------
+  private draw() {
+    const cv = this.canvas;
+    const dpr = window.devicePixelRatio || 1;
+    const w = cv.clientWidth, h = cv.clientHeight;
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+      cv.width = Math.round(w * dpr);
+      cv.height = Math.round(h * dpr);
+    }
+    const g = this.ctx;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    if (!this.song) return;
+    const css = getComputedStyle(document.documentElement);
+    const dim = css.getPropertyValue('--lane-dim').trim() || '#6b7280';
+    const accent = css.getPropertyValue('--accent').trim() || '#2dd4bf';
+    const ok = css.getPropertyValue('--ok').trim() || '#4ade80';
+    const mode = this.host.labelMode();
+    const px = (this.pxPerSec * (w < 600 ? 0.75 : 1) * (mode === 'both' ? 1.35 : 1)) / Math.max(this.rate, 0.5);
+    const headX = Math.round(w * (w < 600 ? 0.18 : 0.25));
+
+    // Playhead
+    g.fillStyle = accent;
+    g.fillRect(headX - 1, 12, 2, h - 24);
+
+    const size = Math.max(14, Math.min(28, h / 7));
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    const tMin = this.pos - headX / px, tMax = this.pos + (w - headX) / px;
+    for (let ci = 0; ci < this.chords.length; ci++) {
+      const c = this.chords[ci];
+      if (c.t < tMin - 1) continue;
+      if (c.t > tMax) break;
+      const x = headX + (c.t - this.pos) * px;
+      const sorted = [...c.notes].sort((a, b) => b.midi - a.midi);
+      const lineH = size * 1.15;
+      const total = sorted.length * lineH;
+      const scale = total > h - 20 ? (h - 20) / total : 1;
+      let y = h / 2 - ((sorted.length - 1) * lineH * scale) / 2;
+      const isWait = ci === this.wait;
+      for (const n of sorted) {
+        const reach = this.host.inRange(n.midi);
+        const key = this.host.label(n.midi);
+        const showKey = (mode === 'qwerty' || mode === 'both') && key && reach;
+        const txt = showKey ? key! : noteName(n.midi, mode !== 'cde' || !reach);
+        const hit = this.hits.has(this.noteIndex.get(n)!);
+        const past = c.t < this.pos - 0.05;
+        g.font = `${reach ? 700 : 500} ${Math.round(size * scale * (txt.length > 2 ? 0.7 : 1))}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+        g.fillStyle = hit ? ok : past ? dim : isWait && this.pending.has(n.midi) ? accent : reach ? TRACK_COLORS[n.track % 4] : dim;
+        if (!reach && !past) g.globalAlpha = 0.75;
+        g.fillText(txt, x, y);
+        if (mode === 'both' && showKey) {
+          // Small note name tucked to the right of the key letter.
+          const fs = Math.round(size * scale * 0.42);
+          g.font = `600 ${fs}px system-ui, sans-serif`;
+          g.textAlign = 'left';
+          g.globalAlpha = 0.65;
+          g.fillText(noteName(n.midi), x + size * scale * 0.38, y + size * scale * 0.24);
+          g.textAlign = 'center';
+        }
+        g.globalAlpha = 1;
+        y += lineH * scale;
+      }
+    }
+  }
+}
