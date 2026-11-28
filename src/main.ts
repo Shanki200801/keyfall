@@ -198,7 +198,10 @@ vol.addEventListener('input', () => {
 });
 
 // ---------------- song bar ----------------
-const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const fmt = (t: number) => {
+  const s = Math.max(0, t);
+  return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+};
 let lastBar = '';
 function updateBar() {
   const s = player.song;

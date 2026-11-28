@@ -34,6 +34,7 @@ export class Player {
   private ctx: CanvasRenderingContext2D;
   private flashed = new Map<number, number>(); // midi -> until pos
   pxPerSec = 150;
+  leadIn = 2.5; // real seconds of scroll-in before the first note
 
   private host: PlayerHost;
   constructor(canvas: HTMLCanvasElement, host: PlayerHost) {
@@ -79,6 +80,7 @@ export class Player {
     if (!this.song) return;
     if (this.pos >= this.duration) this.seek(0);
     this.playing = true;
+    this.prime();
     this.lastFrame = 0;
     this.host.onState();
   }
@@ -95,6 +97,11 @@ export class Player {
     this.seek(this.pos);
   }
 
+  /** Starting from the top: back the playhead up so the first notes scroll in. */
+  private prime() {
+    if (this.pos <= 0.001 && this.hits.size === 0) this.pos = -this.leadIn * this.rate;
+  }
+
   seek(t: number) {
     this.pos = Math.max(0, Math.min(t, this.duration));
     this.hits.clear();
@@ -103,6 +110,9 @@ export class Player {
     if (this.nextSched < 0) this.nextSched = notes.length;
     this.wait = -1;
     this.pending.clear();
+    for (const m of this.flashed.keys()) this.host.flash(m, false);
+    this.flashed.clear();
+    if (this.playing) this.prime();
     this.updateHints();
     this.host.onState();
   }
@@ -281,6 +291,20 @@ export class Player {
     // Playhead
     g.fillStyle = accent;
     g.fillRect(headX - 1, 12, 2, h - 24);
+
+    // Lead-in countdown
+    if (this.pos < 0 && this.playing) {
+      const n = Math.ceil(-this.pos / this.rate);
+      const frac = (-this.pos / this.rate) % 1 || 1;
+      g.save();
+      g.globalAlpha = 0.15 + 0.35 * frac;
+      g.fillStyle = accent;
+      g.font = `800 ${Math.round(Math.min(h * 0.6, 160))}px system-ui, sans-serif`;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(String(n), w / 2, h / 2);
+      g.restore();
+    }
 
     const size = Math.max(14, Math.min(28, h / 7));
     g.textAlign = 'center';
