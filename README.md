@@ -5,7 +5,7 @@ A browser piano you play with your computer keyboard, mouse, touch or a MIDI key
 ```sh
 npm install
 npm run dev      # http://localhost:5173, also on your LAN for phones
-npm run build    # static site in dist/
+npm run build    # static site in dist/ (base path /keyfall/)
 ```
 
 ## Playing
