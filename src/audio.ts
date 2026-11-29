@@ -1,29 +1,33 @@
 import * as Tone from 'tone';
-import { instrumentById } from './instruments';
+import { instrumentById, type Instrument } from './instruments';
 
 type Voice = { triggerAttack: Function; triggerRelease: Function; releaseAll: Function };
 
 export class Audio {
   private samplers = new Map<string, Tone.Sampler>(); // loaded or loading, kept so switching back is instant
   private active?: Tone.Sampler;
+  private activeId = '';
   private synth?: Tone.PolySynth;
   private vol = new Tone.Volume(-6).toDestination();
   private held = new Set<number>();      // physically held
   private sounding = new Set<number>();  // held or sustained
   sustain = true;
   instrument = '';
+  unavailable = new Set<string>(); // failed to load this session; hidden from the picker
   onStatus: (s: string) => void = () => {};
+  onUnavailable: (id: string) => void = () => {};
 
   /** Switch instrument. The previous one keeps playing until the new samples arrive. */
-  setInstrument(id: string) {
+  setInstrument(id: string, retry = true) {
     const inst = instrumentById(id);
     this.instrument = inst.id;
     const cached = this.samplers.get(inst.id);
     if (cached) {
-      if (cached.loaded) this.activate(cached);
+      if (cached.loaded) this.activate(inst.id, cached);
       return;
     }
     this.onStatus(`Loading ${inst.name.toLowerCase()}…`);
+    let failed = false;
     const sampler = new Tone.Sampler({
       urls: inst.urls,
       baseUrl: inst.baseUrl,
@@ -31,35 +35,51 @@ export class Audio {
       volume: inst.volume ?? 0,
       onload: () => {
         if (this.instrument !== inst.id) return;
-        this.activate(sampler);
+        this.activate(inst.id, sampler);
         this.onStatus('');
       },
+      // Called once per missing file; one bad file sinks the whole instrument.
       onerror: () => {
+        if (failed) return;
+        failed = true;
         this.samplers.delete(inst.id);
-        if (this.instrument === inst.id) this.useSynth(inst.name);
+        sampler.dispose();
+        if (this.instrument !== inst.id) return;
+        if (retry) this.setInstrument(inst.id, false); // a single flaky request shouldn't hide it
+        else this.fail(inst);
       },
     });
     if (inst.filter) sampler.chain(inst.filter(), this.vol);
     else sampler.connect(this.vol);
     this.samplers.set(inst.id, sampler);
-    // If samples never arrive, fall back after 15s.
-    setTimeout(() => !sampler.loaded && this.instrument === inst.id && this.useSynth(inst.name), 15000);
+    // Until the first instrument arrives, a synth keeps the keys playable.
+    setTimeout(() => !sampler.loaded && !this.active && this.instrument === inst.id && this.useSynth(), 15000);
   }
 
-  private activate(sampler: Tone.Sampler) {
+  private activate(id: string, sampler: Tone.Sampler) {
     if (this.active === sampler) return;
     this.stopAll();
     this.active = sampler;
+    this.activeId = id;
   }
 
-  private useSynth(name: string) {
-    this.stopAll();
-    this.active = undefined;
+  private fail(inst: Instrument) {
+    this.unavailable.add(inst.id);
+    if (this.active) {
+      this.instrument = this.activeId;
+      this.onStatus(`${inst.name} couldn't load, so it was removed from the list`);
+    } else {
+      this.useSynth();
+      this.onStatus(`Using synth (${inst.name.toLowerCase()} samples unavailable)`);
+    }
+    this.onUnavailable(inst.id);
+  }
+
+  private useSynth() {
     this.synth ??= new Tone.PolySynth(Tone.Synth, {
       oscillator: { type: 'triangle' },
       envelope: { attack: 0.005, decay: 0.3, sustain: 0.3, release: 1 },
     }).connect(this.vol);
-    this.onStatus(`Using synth (${name.toLowerCase()} samples unavailable)`);
   }
 
   private get voice(): Voice | undefined {

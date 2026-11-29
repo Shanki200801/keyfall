@@ -62,5 +62,5 @@ Recently opened songs are kept in `localStorage`.
 - MusicXML repeats are not expanded. Grace notes are skipped.
 - Multi-instrument MIDI arrangements enable only the two busiest tracks at first. Use **Parts** to change this.
 - Sources that block cross-origin requests (MuseScore, most MIDI sites) can't be loaded directly. Download the file and drop it in instead.
-- Piano samples: Salamander Grand (CC-BY), loaded from tonejs.github.io. Other instruments: FluidR3 GM soundfont (MIT), loaded from gleitz.github.io/midi-js-soundfonts. If an instrument's samples can't load, a synth is used instead.
+- Piano samples: Salamander Grand (CC-BY), loaded from tonejs.github.io. Other instruments: FluidR3 GM soundfont (MIT), loaded from gleitz.github.io/midi-js-soundfonts. If an instrument's samples can't load after one retry, it's hidden from the picker and the previous instrument stays on. A synth is used only if no instrument has loaded yet.
 - There are no free ukulele samples, so Ukulele is the nylon guitar with the low body resonance filtered out and a shorter release.

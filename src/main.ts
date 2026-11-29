@@ -242,7 +242,7 @@ function pickInstrument(id: string) {
 }
 function renderInstruments() {
   const words = instQ.value.toLowerCase().split(/\s+/).filter(Boolean);
-  const matches = INSTRUMENTS.filter((i) => words.every((w) => `${i.name} ${i.group}`.toLowerCase().includes(w)));
+  const matches = INSTRUMENTS.filter((i) => !audio.unavailable.has(i.id) && words.every((w) => `${i.name} ${i.group}`.toLowerCase().includes(w)));
   const list = $('inst-list');
   list.replaceChildren();
   if (!matches.length) {
@@ -275,6 +275,11 @@ instQ.addEventListener('keydown', (e) => {
   const first = picker.querySelector<HTMLButtonElement>('.inst-opt');
   if (first) first.click();
 });
+audio.onUnavailable = () => {
+  showInstrument();
+  store.set('instrument', audio.instrument);
+  if (picker.open) renderInstruments();
+};
 $('inst-close').addEventListener('click', () => picker.close());
 picker.addEventListener('click', (e) => e.target === picker && picker.close());
 showInstrument();
