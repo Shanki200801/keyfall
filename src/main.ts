@@ -39,20 +39,40 @@ function setStatus(s: string) {
 }
 
 // ---------------- piano layout ----------------
+// Zoom = key-width multiplier (>1 = bigger keys, fewer of them). Stored per device.
+const ZOOM_MIN = 0.35, ZOOM_MAX = 4, ZOOM_STEP = 1.25;
+let zoom = store.get('zoom', 1);
+const MIN_WHITES = 7, MAX_WHITES = 52;
 function layout() {
   const w = $('piano').clientWidth || window.innerWidth;
-  const minWhite = w < 520 ? 30 : coarse ? 34 : 38;
-  const count = Math.max(7, Math.min(52, Math.floor(w / minWhite)));
+  const minWhite = (w < 520 ? 30 : coarse ? 34 : 38) * zoom;
+  const count = Math.max(MIN_WHITES, Math.min(MAX_WHITES, Math.floor(w / minWhite)));
   piano.setView(count, keymap.base, keymap.base + KEY_SPAN - 1);
   piano.setLabels(labelMode, (m) => keymap.labelForMidi(m));
   for (const m of held) piano.setDown(m, true);
   $('range').textContent = `${noteName(piano.lowMidi)}–${noteName(piano.highMidi)}`;
+  $<HTMLButtonElement>('zoom-in').disabled = count <= MIN_WHITES || zoom >= ZOOM_MAX;
+  $<HTMLButtonElement>('zoom-out').disabled = count >= MAX_WHITES || zoom <= ZOOM_MIN;
 }
 new ResizeObserver(layout).observe($('piano'));
 
+function setZoom(dir: 1 | -1) {
+  const before = piano.whiteCount;
+  // Step until the visible key count actually changes (rounding can swallow a step).
+  do {
+    zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, dir > 0 ? zoom * ZOOM_STEP : zoom / ZOOM_STEP));
+    layout();
+  } while (piano.whiteCount === before && zoom > ZOOM_MIN && zoom < ZOOM_MAX);
+  store.set('zoom', zoom);
+}
+$('zoom-in').addEventListener('click', () => setZoom(1));
+$('zoom-out').addEventListener('click', () => setZoom(-1));
+
+/** Highest base (the "q" key) allowed: on touch there is no keyboard map, so allow reaching the top octaves. */
+const MAX_BASE = coarse ? 96 : 72;
 function shiftOctave(d: number) {
   const before = keymap.base;
-  keymap.shift(d);
+  keymap.shift(d, MAX_BASE);
   if (keymap.base !== before) layout();
 }
 
@@ -71,7 +91,7 @@ function ensureVisible(midis: number[]) {
   const lo = Math.min(...set), hi = Math.max(...set);
   let base = 12 * Math.floor(lo / 12);
   if (hi - base > span) base = 12 * Math.ceil((hi - span) / 12);
-  base = Math.max(12, Math.min(72, base));
+  base = Math.max(12, Math.min(MAX_BASE, base));
   if (base !== keymap.base) {
     keymap.base = base;
     layout();
@@ -189,6 +209,23 @@ $('btn-labels').addEventListener('click', () => {
   labelMode = LABEL_ORDER[(LABEL_ORDER.indexOf(labelMode) + 1) % LABEL_ORDER.length];
   applyLabels();
 });
+// Fullscreen (browsers that support it; an installed app is already full screen).
+const standalone = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
+const fsBtn = $('btn-fs');
+fsBtn.hidden = standalone || !document.fullscreenEnabled;
+fsBtn.addEventListener('click', async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+  } catch {
+    /* denied or unsupported */
+  }
+});
+document.addEventListener('fullscreenchange', () => fsBtn.classList.toggle('on', !!document.fullscreenElement));
+
+if ('serviceWorker' in navigator && import.meta.env.PROD)
+  navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {});
+
 const vol = $<HTMLInputElement>('volume');
 vol.value = String(store.get('volume', 0.8));
 audio.setVolume(Number(vol.value));

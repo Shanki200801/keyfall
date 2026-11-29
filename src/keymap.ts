@@ -31,9 +31,9 @@ export class KeyMap {
   inRange(midi: number) {
     return midi >= this.base && midi < this.base + KEY_SPAN;
   }
-  shift(octaves: number) {
+  shift(octaves: number, maxBase = 72) {
     // Keep the mapped range within the 88 keys (A0=21 .. C8=108).
     const next = this.base + octaves * 12;
-    if (next >= 12 && next + KEY_SPAN - 1 <= 108 + 4) this.base = next;
+    if (next >= 12 && next <= maxBase) this.base = next;
   }
 }
