@@ -2,7 +2,7 @@ import type { Song } from '../song';
 import { parseAbc } from './abc';
 import { parseMidi } from './midi';
 import { parseMusicXml, unzipMxl } from './musicxml';
-import { looksLikeNoteNames, parseLetterSheet, parseNoteNames } from './text';
+import { looksLikeLetterSheet, looksLikeNoteNames, parseLetterSheet, parseNoteNames } from './text';
 
 const stripExt = (n: string) => n.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
 const tag = (s: Song, format: string) => ((s.format = format), s);
@@ -26,6 +26,8 @@ export function importText(text: string, title = 'Pasted', source = 'Pasted'): S
     return tag(parseAbc(abc, source, title), 'ABC');
   }
   if (looksLikeNoteNames(s)) return tag(Object.assign(parseNoteNames(s, title), { source }), 'Note names');
+  if (!looksLikeLetterSheet(s))
+    throw new Error("Couldn't recognise these notes. Try note names (C D E, E5 D#5, Do Re Mi), a letter sheet (t y u [tu]), ABC or MusicXML.");
   return tag(Object.assign(parseLetterSheet(s, title), { source }), 'Letter sheet');
 }
 
