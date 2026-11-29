@@ -1,5 +1,6 @@
 import './style.css';
 import { Audio } from './audio';
+import { INSTRUMENTS, instrumentById } from './instruments';
 import { KeyMap, KEY_SPAN } from './keymap';
 import { Piano, type LabelMode } from './piano';
 import { Player, type Mode } from './player';
@@ -34,6 +35,7 @@ let labelMode: LabelMode = store.get<LabelMode>('labels', coarse ? 'cde' : 'both
 const held = new Set<number>();
 
 audio.onStatus = (s) => setStatus(s);
+audio.setInstrument(store.get('instrument', 'piano'));
 function setStatus(s: string) {
   $('status').textContent = s;
 }
@@ -136,7 +138,7 @@ const typing = (t: EventTarget | null) =>
 const codeHeld = new Map<string, number>();
 
 window.addEventListener('keydown', (e) => {
-  if ($<HTMLDialogElement>('library').open || typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+  if ($<HTMLDialogElement>('library').open || picker.open || typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
     e.preventDefault();
     if (!e.repeat) shiftOctave(e.code === 'ArrowLeft' ? -1 : 1);
@@ -225,6 +227,65 @@ document.addEventListener('fullscreenchange', () => fsBtn.classList.toggle('on',
 
 if ('serviceWorker' in navigator && import.meta.env.PROD)
   navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {});
+
+// ---------------- instrument picker ----------------
+const picker = $<HTMLDialogElement>('inst-picker');
+const instQ = $<HTMLInputElement>('inst-q');
+function showInstrument() {
+  const name = instrumentById(audio.instrument).name;
+  $('inst-name').textContent = audio.loading ? `Loading ${name}…` : name;
+  $('btn-inst').classList.toggle('loading', audio.loading);
+  $('btn-inst').title = audio.loading ? `Loading ${name}…` : 'Instrument';
+}
+function pickInstrument(id: string) {
+  audio.setInstrument(id);
+  store.set('instrument', id);
+  picker.close();
+}
+function renderInstruments() {
+  const words = instQ.value.toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = INSTRUMENTS.filter((i) => !audio.unavailable.has(i.id) && words.every((w) => `${i.name} ${i.group}`.toLowerCase().includes(w)));
+  const list = $('inst-list');
+  list.replaceChildren();
+  if (!matches.length) {
+    list.append(Object.assign(document.createElement('p'), { className: 'muted', textContent: 'No instruments match.' }));
+    return;
+  }
+  let group = '', grid: HTMLElement | undefined;
+  for (const i of matches) {
+    if (i.group !== group) {
+      group = i.group;
+      grid = Object.assign(document.createElement('div'), { className: 'inst-grid' });
+      list.append(Object.assign(document.createElement('h3'), { textContent: group }), grid);
+    }
+    const b = Object.assign(document.createElement('button'), { textContent: i.name, className: 'inst-opt' });
+    b.classList.toggle('on', i.id === audio.instrument);
+    b.classList.toggle('loading', i.id === audio.instrument && audio.loading);
+    b.addEventListener('click', () => pickInstrument(i.id));
+    grid!.append(b);
+  }
+}
+$('btn-inst').addEventListener('click', () => {
+  instQ.value = '';
+  renderInstruments();
+  picker.showModal();
+  if (!coarse) instQ.focus();
+  picker.querySelector<HTMLElement>('.inst-opt.on')?.scrollIntoView({ block: 'center' });
+});
+instQ.addEventListener('input', renderInstruments);
+instQ.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  const first = picker.querySelector<HTMLButtonElement>('.inst-opt');
+  if (first) first.click();
+});
+audio.onChange = () => {
+  showInstrument();
+  store.set('instrument', audio.instrument); // after a failed load this is the previous one again
+  if (picker.open) renderInstruments();
+};
+$('inst-close').addEventListener('click', () => picker.close());
+picker.addEventListener('click', (e) => e.target === picker && picker.close());
+showInstrument();
 
 const vol = $<HTMLInputElement>('volume');
 vol.value = String(store.get('volume', 0.8));

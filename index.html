@@ -18,6 +18,7 @@
       <div class="brand"><span class="logo">♪</span><span class="name">Keyfall</span></div>
       <nav class="tools">
         <button id="btn-songs" class="tool primary" title="Songs"><span class="ic">♫</span><span>Songs</span></button>
+        <button id="btn-inst" class="tool inst" title="Instrument"><span class="ic">🎹</span><span id="inst-name">Grand piano</span></button>
         <button id="btn-sustain" class="tool on" title="Sustain"><span class="ic">◉</span><span>Sustain</span></button>
         <button id="btn-labels" class="tool" title="Key labels: keys + notes / keys / notes / none"><span class="ic" id="labels-ic">QW</span><span>Labels</span></button>
         <button id="btn-fs" class="tool" title="Fullscreen" hidden><span class="ic">⛶</span><span>Fullscreen</span></button>
@@ -70,6 +71,14 @@
         <button id="zoom-in" title="Zoom in: fewer, bigger keys" aria-label="Zoom in (fewer keys)">+</button>
       </div>
     </div>
+
+    <dialog id="inst-picker" class="library picker">
+      <div class="lib-head">
+        <input id="inst-q" type="search" placeholder="Search instruments…" autocomplete="off" enterkeyhint="done" aria-label="Search instruments" />
+        <button id="inst-close" class="icon" aria-label="Close">✕</button>
+      </div>
+      <div id="inst-list" class="lib-body inst-list"></div>
+    </dialog>
 
     <dialog id="library" class="library">
       <div class="lib-head">
