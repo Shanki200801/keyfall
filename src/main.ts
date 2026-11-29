@@ -232,12 +232,14 @@ if ('serviceWorker' in navigator && import.meta.env.PROD)
 const picker = $<HTMLDialogElement>('inst-picker');
 const instQ = $<HTMLInputElement>('inst-q');
 function showInstrument() {
-  $('inst-name').textContent = instrumentById(audio.instrument).name;
+  const name = instrumentById(audio.instrument).name;
+  $('inst-name').textContent = audio.loading ? `Loading ${name}…` : name;
+  $('btn-inst').classList.toggle('loading', audio.loading);
+  $('btn-inst').title = audio.loading ? `Loading ${name}…` : 'Instrument';
 }
 function pickInstrument(id: string) {
   audio.setInstrument(id);
   store.set('instrument', id);
-  showInstrument();
   picker.close();
 }
 function renderInstruments() {
@@ -258,6 +260,7 @@ function renderInstruments() {
     }
     const b = Object.assign(document.createElement('button'), { textContent: i.name, className: 'inst-opt' });
     b.classList.toggle('on', i.id === audio.instrument);
+    b.classList.toggle('loading', i.id === audio.instrument && audio.loading);
     b.addEventListener('click', () => pickInstrument(i.id));
     grid!.append(b);
   }
@@ -275,9 +278,9 @@ instQ.addEventListener('keydown', (e) => {
   const first = picker.querySelector<HTMLButtonElement>('.inst-opt');
   if (first) first.click();
 });
-audio.onUnavailable = () => {
+audio.onChange = () => {
   showInstrument();
-  store.set('instrument', audio.instrument);
+  store.set('instrument', audio.instrument); // after a failed load this is the previous one again
   if (picker.open) renderInstruments();
 };
 $('inst-close').addEventListener('click', () => picker.close());

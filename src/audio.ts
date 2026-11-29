@@ -15,7 +15,12 @@ export class Audio {
   instrument = '';
   unavailable = new Set<string>(); // failed to load this session; hidden from the picker
   onStatus: (s: string) => void = () => {};
-  onUnavailable: (id: string) => void = () => {};
+  onChange: () => void = () => {}; // instrument, loading or availability changed
+
+  /** The chosen instrument is still downloading (the previous one plays meanwhile). */
+  get loading() {
+    return this.instrument !== this.activeId && !this.unavailable.has(this.instrument);
+  }
 
   /** Switch instrument. The previous one keeps playing until the new samples arrive. */
   setInstrument(id: string, retry = true) {
@@ -24,9 +29,9 @@ export class Audio {
     const cached = this.samplers.get(inst.id);
     if (cached) {
       if (cached.loaded) this.activate(inst.id, cached);
+      this.onChange();
       return;
     }
-    this.onStatus(`Loading ${inst.name.toLowerCase()}…`);
     let failed = false;
     const sampler = new Tone.Sampler({
       urls: inst.urls,
@@ -36,7 +41,7 @@ export class Audio {
       onload: () => {
         if (this.instrument !== inst.id) return;
         this.activate(inst.id, sampler);
-        this.onStatus('');
+        this.onStatus(''); // clear an earlier "couldn't load" note
       },
       // Called once per missing file; one bad file sinks the whole instrument.
       onerror: () => {
@@ -52,6 +57,7 @@ export class Audio {
     if (inst.filter) sampler.chain(inst.filter(), this.vol);
     else sampler.connect(this.vol);
     this.samplers.set(inst.id, sampler);
+    this.onChange();
     // Until the first instrument arrives, a synth keeps the keys playable.
     setTimeout(() => !sampler.loaded && !this.active && this.instrument === inst.id && this.useSynth(), 15000);
   }
@@ -61,6 +67,7 @@ export class Audio {
     this.stopAll();
     this.active = sampler;
     this.activeId = id;
+    this.onChange();
   }
 
   private fail(inst: Instrument) {
@@ -72,7 +79,7 @@ export class Audio {
       this.useSynth();
       this.onStatus(`Using synth (${inst.name.toLowerCase()} samples unavailable)`);
     }
-    this.onUnavailable(inst.id);
+    this.onChange();
   }
 
   private useSynth() {
