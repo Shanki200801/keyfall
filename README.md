@@ -21,6 +21,7 @@ npm run build    # static site in dist/ (base path /keyfall/)
 | `Backspace` | Restart the song |
 
 - **Labels** cycles through four modes: key + note, keys only, note names only, or none.
+- **Instrument** switches the sound: grand piano, electric piano, harpsichord, organ, acoustic guitar, ukulele, violin, strings, flute, marimba, music box or synth lead. Samples load the first time you pick one, and your choice is remembered.
 - **Sustain** lets notes ring after you release the key.
 - Connected MIDI keyboards work automatically (Web MIDI: Chrome and Edge).
 
@@ -61,4 +62,5 @@ Recently opened songs are kept in `localStorage`.
 - MusicXML repeats are not expanded. Grace notes are skipped.
 - Multi-instrument MIDI arrangements enable only the two busiest tracks at first. Use **Parts** to change this.
 - Sources that block cross-origin requests (MuseScore, most MIDI sites) can't be loaded directly. Download the file and drop it in instead.
-- Piano samples: Salamander Grand (CC-BY), loaded from tonejs.github.io. If the samples can't load, a synth is used instead.
+- Piano samples: Salamander Grand (CC-BY), loaded from tonejs.github.io. Other instruments: FluidR3 GM soundfont (MIT), loaded from gleitz.github.io/midi-js-soundfonts. If an instrument's samples can't load, a synth is used instead.
+- There are no free ukulele samples, so Ukulele is the nylon guitar with the low body resonance filtered out and a shorter release.

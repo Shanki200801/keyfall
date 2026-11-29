@@ -1,5 +1,6 @@
 import './style.css';
 import { Audio } from './audio';
+import { INSTRUMENTS } from './instruments';
 import { KeyMap, KEY_SPAN } from './keymap';
 import { Piano, type LabelMode } from './piano';
 import { Player, type Mode } from './player';
@@ -34,6 +35,7 @@ let labelMode: LabelMode = store.get<LabelMode>('labels', coarse ? 'cde' : 'both
 const held = new Set<number>();
 
 audio.onStatus = (s) => setStatus(s);
+audio.setInstrument(store.get('instrument', 'piano'));
 function setStatus(s: string) {
   $('status').textContent = s;
 }
@@ -225,6 +227,15 @@ document.addEventListener('fullscreenchange', () => fsBtn.classList.toggle('on',
 
 if ('serviceWorker' in navigator && import.meta.env.PROD)
   navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {});
+
+const inst = $<HTMLSelectElement>('instrument');
+inst.append(...INSTRUMENTS.map((i) => new Option(i.name, i.id)));
+inst.value = audio.instrument;
+inst.addEventListener('change', () => {
+  audio.setInstrument(inst.value);
+  store.set('instrument', inst.value);
+  inst.blur(); // hand the keyboard back to the piano
+});
 
 const vol = $<HTMLInputElement>('volume');
 vol.value = String(store.get('volume', 0.8));

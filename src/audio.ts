@@ -1,53 +1,69 @@
 import * as Tone from 'tone';
-
-// Sampled grand piano (Salamander, CC-BY) with a synth fallback.
-const SAMPLE_BASE = 'https://tonejs.github.io/audio/salamander/';
-const SAMPLE_NOTES = ['A0', 'C1', 'D#1', 'F#1', 'A1', 'C2', 'D#2', 'F#2', 'A2', 'C3', 'D#3', 'F#3',
-  'A3', 'C4', 'D#4', 'F#4', 'A4', 'C5', 'D#5', 'F#5', 'A5', 'C6', 'D#6', 'F#6', 'A6', 'C7',
-  'D#7', 'F#7', 'A7', 'C8'];
+import { instrumentById } from './instruments';
 
 type Voice = { triggerAttack: Function; triggerRelease: Function; releaseAll: Function };
 
 export class Audio {
-  private sampler?: Tone.Sampler;
+  private samplers = new Map<string, Tone.Sampler>(); // loaded or loading, kept so switching back is instant
+  private active?: Tone.Sampler;
   private synth?: Tone.PolySynth;
   private vol = new Tone.Volume(-6).toDestination();
   private held = new Set<number>();      // physically held
   private sounding = new Set<number>();  // held or sustained
   sustain = true;
-  ready = false;
+  instrument = '';
   onStatus: (s: string) => void = () => {};
 
-  constructor() {
-    const urls: Record<string, string> = {};
-    for (const n of SAMPLE_NOTES) urls[n] = n.replace('#', 's') + '.mp3';
-    this.onStatus('Loading piano…');
-    this.sampler = new Tone.Sampler({
-      urls,
-      baseUrl: SAMPLE_BASE,
-      release: 1.2,
+  /** Switch instrument. The previous one keeps playing until the new samples arrive. */
+  setInstrument(id: string) {
+    const inst = instrumentById(id);
+    this.instrument = inst.id;
+    const cached = this.samplers.get(inst.id);
+    if (cached) {
+      if (cached.loaded) this.activate(cached);
+      return;
+    }
+    this.onStatus(`Loading ${inst.name.toLowerCase()}…`);
+    const sampler = new Tone.Sampler({
+      urls: inst.urls,
+      baseUrl: inst.baseUrl,
+      release: inst.release,
+      volume: inst.volume ?? 0,
       onload: () => {
-        this.ready = true;
+        if (this.instrument !== inst.id) return;
+        this.activate(sampler);
         this.onStatus('');
       },
-      onerror: () => this.useSynth(),
-    }).connect(this.vol);
+      onerror: () => {
+        this.samplers.delete(inst.id);
+        if (this.instrument === inst.id) this.useSynth(inst.name);
+      },
+    });
+    if (inst.filter) sampler.chain(inst.filter(), this.vol);
+    else sampler.connect(this.vol);
+    this.samplers.set(inst.id, sampler);
     // If samples never arrive, fall back after 15s.
-    setTimeout(() => !this.ready && this.useSynth(), 15000);
+    setTimeout(() => !sampler.loaded && this.instrument === inst.id && this.useSynth(inst.name), 15000);
   }
 
-  private useSynth() {
-    if (this.ready) return;
-    this.synth = new Tone.PolySynth(Tone.Synth, {
+  private activate(sampler: Tone.Sampler) {
+    if (this.active === sampler) return;
+    this.stopAll();
+    this.active = sampler;
+  }
+
+  private useSynth(name: string) {
+    this.stopAll();
+    this.active = undefined;
+    this.synth ??= new Tone.PolySynth(Tone.Synth, {
       oscillator: { type: 'triangle' },
       envelope: { attack: 0.005, decay: 0.3, sustain: 0.3, release: 1 },
     }).connect(this.vol);
-    this.ready = true;
-    this.onStatus('Using synth (samples unavailable)');
+    this.onStatus(`Using synth (${name.toLowerCase()} samples unavailable)`);
   }
 
   private get voice(): Voice | undefined {
-    return this.synth ?? (this.sampler?.loaded ? this.sampler : undefined);
+    return this.active ?? this.synth;
   }
 
   async unlock() {
@@ -94,7 +110,8 @@ export class Audio {
   }
 
   stopAll() {
-    this.voice?.releaseAll();
+    this.active?.releaseAll();
+    this.synth?.releaseAll();
     this.sounding.clear();
   }
 

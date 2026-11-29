@@ -61,6 +61,8 @@ kbd {
 .tool.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
 .tool.on:not(.primary) { border-color: var(--accent); color: var(--accent); }
 .tool.vol input { width: 90px; accent-color: var(--accent); }
+.tool.inst select { background: transparent; color: inherit; border: 0; font: inherit; cursor: pointer; max-width: 140px; }
+.tool.inst select option { background: var(--panel); }
 .status { font-size: 12px; color: var(--muted); width: 100%; text-align: right; }
 .status:empty { display: none; }
 
@@ -240,6 +242,7 @@ kbd {
   .tool span:not(.ic) { display: none; }
   .tool.primary span { display: inline; }
   .tool.vol input { width: 70px; }
+  .tool.inst select { max-width: 96px; }
   .bar { padding: 6px 12px; }
   .seg button { padding: 6px 8px; font-size: 12px; }
   .song-title { order: 10; flex-basis: 100%; }
@@ -261,6 +264,7 @@ kbd {
   .tool span:not(.ic) { display: none; }
   .tool.primary span { display: inline; }
   .tool.vol input { width: 70px; }
+  .tool.inst select { max-width: 96px; }
   /* Song bar: controls and seek on one line. */
   .bar { display: flex; align-items: center; gap: 10px; padding: 3px max(12px, env(safe-area-inset-right)) 3px max(12px, env(safe-area-inset-left)); }
   .bar > .bar-row:first-child { flex: none; flex-wrap: nowrap; gap: 6px; }
