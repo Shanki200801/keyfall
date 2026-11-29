@@ -42,7 +42,7 @@ npm run build    # static site in dist/ (base path /keyfall/)
 - MusicXML (`<score-partwise>`)
 - Compressed MusicXML `.mxl` (a zip; `META-INF/container.xml` points to the score)
 - ABC (`X:` / `K:` headers)
-- Note names, e.g. `C4 E4 G4:2 [C4 E4 G4] R`
+- Note names, e.g. `C4 E4 G4:2 [C4 E4 G4] R`. Octaves are optional: `E – D# – E – B – D – C – A` puts each note in the octave closest to the one before it. Commas, dashes and arrows between notes are treated as separators.
 - virtualpiano-style letter sheets, e.g. `t t o o p p o [tu]`
 
 You can also paste song text or a link straight into the search box, or anywhere on the page.
