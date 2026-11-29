@@ -21,7 +21,7 @@ npm run build    # static site in dist/ (base path /keyfall/)
 | `Backspace` | Restart the song |
 
 - **Labels** cycles through four modes: key + note, keys only, note names only, or none.
-- **Instrument** switches the sound: grand piano, electric piano, harpsichord, organ, acoustic guitar, ukulele, violin, strings, flute, marimba, music box or synth lead. Samples load the first time you pick one, and your choice is remembered.
+- **Instrument** opens a searchable picker of about 120 sounds, grouped by family: pianos, bells and mallets, organs, guitars (including ukulele), bass, strings, brass, reeds, flutes, synths, world instruments and percussion. Search by name or family, e.g. `sax` or `synth pad`. Samples load the first time you pick an instrument, and your choice is remembered.
 - **Sustain** lets notes ring after you release the key.
 - Connected MIDI keyboards work automatically (Web MIDI: Chrome and Edge).
 
