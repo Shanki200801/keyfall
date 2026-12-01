@@ -42,8 +42,15 @@ npm run build    # static site in dist/ (base path /keyfall/)
 - MusicXML (`<score-partwise>`)
 - Compressed MusicXML `.mxl` (a zip; `META-INF/container.xml` points to the score)
 - ABC (`X:` / `K:` headers)
-- Note names, e.g. `C4 E4 G4:2 [C4 E4 G4] R`
+- Note names, e.g. `C4 E4 G4:2 [C4 E4 G4] R`. Also accepted:
+  - no octaves: `E D# E B D C A` (each note goes to the octave closest to the one before it)
+  - lowercase, when the whole text is notes: `e d# e b`
+  - solfège: `Do Re Mi Fa Sol La Si`
+  - separators between notes: spaces, commas, bar lines, dashes, arrows, `E-D#-E`
+  - words mixed in, which are skipped: `Twinkle: C C G G A A G`
 - virtualpiano-style letter sheets, e.g. `t t o o p p o [tu]`
+
+Text that doesn't look like any of these shows an error instead of playing random notes.
 
 You can also paste song text or a link straight into the search box, or anywhere on the page.
 
