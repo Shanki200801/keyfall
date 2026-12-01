@@ -446,6 +446,7 @@ function showTab(tab: string) {
   document.querySelectorAll<HTMLElement>('.lib-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   document.querySelectorAll<HTMLElement>('[data-pane]').forEach((p) => (p.hidden = p.dataset.pane !== tab));
   if (tab === 'history') renderHistory();
+  if (tab === 'mine') renderMySongs();
   libMsg('');
 }
 document.querySelector('.lib-tabs')!.addEventListener('click', (e) => {
@@ -517,6 +518,11 @@ function resultRow(r: SearchResult) {
 function renderDefaultResults() {
   const box = $('results');
   box.replaceChildren();
+  const mine = mySongs().slice(0, 4);
+  if (mine.length) {
+    box.append(heading('My songs'));
+    for (const p of mine) box.append(mySongRow(p));
+  }
   const recent = store.get<Packed[]>('history', []).slice(0, 4);
   if (recent.length) {
     box.append(heading('Recent'));
@@ -564,6 +570,14 @@ async function runSearch() {
   const ctl = (searchCtl = new AbortController());
   const box = $('results');
   box.replaceChildren();
+  const words = nameKey(text).split(' ');
+  const mine = mySongs().filter((p) => words.every((w) => nameKey(p.title).includes(w)));
+  if (mine.length) {
+    const g = document.createElement('section');
+    g.className = 'group';
+    g.append(heading('My songs'), ...mine.map(mySongRow));
+    box.append(g);
+  }
   const groups = new Map<SourceId, HTMLElement>();
   for (const id of Object.keys(SOURCES) as SourceId[]) {
     if (!enabled.has(id)) continue;
@@ -608,11 +622,135 @@ function renderHistory() {
   }
 }
 
+// ---------------- my songs ----------------
+// Imports the user gave a name. Kept in this browser only. Names are unique, ignoring case and spacing.
+type Saved = Packed & { added: number };
+const nameKey = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+const mySongs = () => store.get<Saved[]>('mysongs', []);
+const nameTaken = (name: string, except?: string) =>
+  mySongs().some((p) => nameKey(p.title) === nameKey(name) && p.title !== except);
+const takenMsg = (name: string) => `“${name.trim().replace(/\s+/g, ' ')}” is already in My songs. Pick another name.`;
+
+function writeMySongs(list: Saved[]) {
+  const json = JSON.stringify(list);
+  // Recent is only a convenience, so shorten it to make room before giving up.
+  const history = store.get<Packed[]>('history', []);
+  for (let n = history.length; n >= 0; n--) {
+    try {
+      if (n < history.length) localStorage.setItem('pp:history', JSON.stringify(history.slice(0, n)));
+      localStorage.setItem('pp:mysongs', json);
+      return;
+    } catch {
+      /* still too big: drop another Recent entry */
+    }
+  }
+  throw new Error('Not enough browser storage left. Delete some songs in My songs and try again.');
+}
+
+/** Load an import, saving it to My songs first when a name was given. */
+function finishImport(song: Song) {
+  const input = $<HTMLInputElement>('import-name');
+  const name = input.value.trim().replace(/\s+/g, ' ');
+  if (name) {
+    if (nameTaken(name)) throw new Error(takenMsg(name));
+    song.title = name;
+    writeMySongs([{ ...pack(song), added: Date.now() }, ...mySongs()]);
+    input.value = '';
+    checkName();
+  }
+  loadSong(song);
+  if (name) setStatus(`Saved “${name}” to My songs`);
+}
+
+function checkName() {
+  const input = $<HTMLInputElement>('import-name');
+  const taken = !!input.value.trim() && nameTaken(input.value);
+  input.classList.toggle('bad', taken);
+  $('name-hint').textContent = taken ? takenMsg(input.value) : '';
+  $('name-hint').classList.toggle('err', taken);
+}
+$('import-name').addEventListener('input', checkName);
+
+function mySongRow(p: Saved) {
+  const row = resultRow({
+    id: `m:${p.title}`,
+    title: p.title,
+    subtitle: [p.format, `added ${new Date(p.added).toLocaleDateString()}`].filter(Boolean).join(' · '),
+    source: 'builtin',
+    load: async () => unpack(p),
+  });
+  const badge = row.querySelector('.badge')!;
+  badge.textContent = 'Mine';
+  badge.className = 'badge mine';
+  return row;
+}
+
+function renderMySongs() {
+  const box = $('mine');
+  box.replaceChildren();
+  const list = mySongs();
+  if (!list.length) {
+    box.append(Object.assign(document.createElement('p'), {
+      className: 'muted',
+      textContent: 'Nothing saved yet. In Import, type a name before loading a file, link or pasted notes to keep it here.',
+    }));
+    return;
+  }
+  for (const p of list) {
+    const row = mySongRow(p);
+    const act = (label: string, title: string, fn: () => void) => {
+      const b = Object.assign(document.createElement('button'), { className: 'ext', textContent: label, title });
+      b.setAttribute('aria-label', `${title} “${p.title}”`);
+      b.addEventListener('click', fn);
+      return b;
+    };
+    row.append(
+      act('✎', 'Rename', () => renameRow(row, p)),
+      act('🗑', 'Delete', () => {
+        if (!confirm(`Delete “${p.title}” from My songs?`)) return;
+        writeMySongs(mySongs().filter((s) => s.title !== p.title));
+        renderMySongs();
+      }),
+    );
+    box.append(row);
+  }
+}
+
+function renameRow(row: HTMLElement, p: Saved) {
+  const input = Object.assign(document.createElement('input'), { value: p.title, maxLength: 80, className: 'rename' });
+  input.setAttribute('aria-label', 'New name');
+  const save = () => {
+    const name = input.value.trim().replace(/\s+/g, ' ');
+    if (!name || name === p.title) return renderMySongs();
+    if (nameTaken(name, p.title)) return libMsg(takenMsg(name), true);
+    try {
+      writeMySongs(mySongs().map((s) => (s.title === p.title ? { ...s, title: name } : s)));
+    } catch (e) {
+      return libMsg((e as Error).message, true);
+    }
+    libMsg('');
+    renderMySongs();
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') save();
+    if (e.key === 'Escape') {
+      e.preventDefault(); // keep the dialog open
+      libMsg('');
+      renderMySongs();
+    }
+  });
+  const ok = Object.assign(document.createElement('button'), { className: 'chip primary', textContent: 'Save' });
+  ok.addEventListener('click', save);
+  row.replaceChildren(input, ok);
+  input.focus();
+  input.select();
+}
+
 // Import pane
 async function loadFile(f: File) {
   libMsg(`Reading ${f.name}…`);
   try {
-    loadSong(importBytes(await f.arrayBuffer(), f.name, 'File'));
+    finishImport(importBytes(await f.arrayBuffer(), f.name, 'File'));
   } catch (e) {
     if (!lib.open) openLibrary('import');
     libMsg(`Couldn't read ${f.name}: ${(e as Error).message}`, true);
@@ -628,7 +766,7 @@ $('url-go').addEventListener('click', async () => {
   if (!u) return;
   libMsg('Downloading…');
   try {
-    loadSong(await importUrl(u));
+    finishImport(await importUrl(u));
   } catch (e) {
     libMsg((e as Error).message, true);
   }
@@ -644,7 +782,7 @@ paste.addEventListener('input', () => {
 });
 $('paste-go').addEventListener('click', () => {
   try {
-    loadSong(importText(paste.value));
+    finishImport(importText(paste.value));
   } catch (e) {
     libMsg((e as Error).message, true);
   }

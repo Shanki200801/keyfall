@@ -219,6 +219,8 @@ kbd {
 .src-archive.badge, .chip.src-archive.on { color: #a78bfa; border-color: #a78bfa66; }
 .ext { display: grid; place-items: center; width: 36px; color: var(--muted); text-decoration: none; }
 .ext:hover { color: var(--accent); }
+button.ext { background: none; border: 0; font-size: 14px; cursor: pointer; }
+.ext[title='Delete']:hover { color: var(--err); }
 .drop {
   display: grid; gap: 4px; place-items: center; text-align: center; padding: 22px 12px;
   border: 2px dashed var(--line); border-radius: 12px; cursor: pointer; margin-bottom: 12px;
@@ -234,6 +236,17 @@ kbd {
 }
 .field textarea { resize: vertical; }
 #detected { font-size: 12px; }
+.field .hint { font-size: 12px; }
+.field .hint:empty { display: none; }
+.field .hint.err { color: var(--err); }
+#import-name { font: 14px inherit; font-family: inherit; }
+#import-name.bad { border-color: var(--err); }
+.badge.mine { color: #f472b6; border-color: #f472b666; }
+.result .rename {
+  flex: 1; min-width: 0; margin: 4px 8px 4px 4px; border-radius: 10px; border: 1px solid var(--accent);
+  background: var(--bg); color: var(--fg); padding: 7px 10px; font: inherit;
+}
+.result:has(.rename) { align-items: center; }
 .picker { width: min(560px, calc(100vw - 32px)); }
 .inst-list h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 12px 0 6px; }
 .inst-list h3:first-child { margin-top: 2px; }

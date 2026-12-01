@@ -55,7 +55,9 @@ You can also paste song text or a link straight into the search box, or anywhere
 
 **Parts** chooses which tracks or hands you play. The unchecked parts can play along as backing.
 
-Recently opened songs are kept in `localStorage`.
+**My songs.** Type a name in Import before loading a file, link or pasted notes, and the song is saved under that name. My songs lists them, with rename and delete, and they also show up in search. Names must be unique; case and extra spaces are ignored, so `Für Elise` and `für  elise` count as the same name. Imports without a name just play and aren't saved.
+
+My songs and recently opened songs are kept in `localStorage`, so they stay in that browser on that device. If storage fills up, the oldest Recent entries are dropped to make room. My songs are never dropped automatically.
 
 ## Limitations
 
