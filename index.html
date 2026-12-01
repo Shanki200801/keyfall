@@ -88,6 +88,7 @@
       <div class="lib-tabs" role="tablist">
         <button data-tab="search" class="on">Search</button>
         <button data-tab="import">Import</button>
+        <button data-tab="mine">My songs</button>
         <button data-tab="history">Recent</button>
       </div>
       <div class="lib-body">
@@ -96,6 +97,11 @@
           <div id="results" class="results"></div>
         </div>
         <div data-pane="import" hidden>
+          <div class="field">
+            <label for="import-name">Save to My songs as (optional)</label>
+            <input id="import-name" type="text" maxlength="80" autocomplete="off" placeholder="Give it a name to keep it, e.g. Für Elise – right hand" />
+            <small id="name-hint" class="hint"></small>
+          </div>
           <label id="drop" class="drop">
             <input id="file" type="file" accept=".mid,.midi,.kar,.xml,.musicxml,.mxl,.abc,.txt" hidden />
             <b>Drop a file or tap to browse</b>
@@ -114,6 +120,7 @@ MusicXML:       <score-partwise…"></textarea>
             <div class="row"><span id="detected" class="muted"></span><button id="paste-go" class="chip primary">Load</button></div>
           </div>
         </div>
+        <div data-pane="mine" hidden><div id="mine" class="results"></div></div>
         <div data-pane="history" hidden><div id="history" class="results"></div></div>
       </div>
       <p id="lib-msg" class="lib-msg" role="status"></p>
