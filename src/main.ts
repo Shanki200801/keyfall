@@ -135,22 +135,38 @@ function shiftOctave(d: number) {
 const reachable = (m: number) =>
   m >= piano.lowMidi && m <= piano.highMidi && (coarse || keymap.inRange(m));
 
-/** Auto-follow: move the octave so the current chord (and ideally the phrase ahead) is playable. */
-function ensureVisible(midis: number[]) {
+/**
+ * Auto-follow: move the octave so the music ahead is playable.
+ *
+ * The keyboard map always starts on a C and covers about three octaves, which is often less than
+ * the distance between a piece's bass and melody. Following each chord on its own made the map jump
+ * back and forth between them several times a second, relabelling every note in the lane. Instead,
+ * pick the octave that covers the most notes in the next few seconds, and only move when it's
+ * clearly better. Notes left out are drawn dimmed. `strict` (Practice, which waits for every note)
+ * puts the current chord first and uses the lookahead to break ties.
+ */
+const LOOKAHEAD = 4;     // seconds of song considered when choosing the octave
+const STICKINESS = 1.25; // Play Along moves only if the new octave covers this much more of the lookahead
+function ensureVisible(midis: number[], strict = false) {
   if (midis.every(reachable)) return;
   // Semitones playable from a C: the smaller of the visible keys and the keyboard map.
   const viewSpan = piano.highMidi - piano.lowMidi;
   const span = Math.min(viewSpan, coarse ? viewSpan : KEY_SPAN - 1);
-  const ahead = [...midis, ...player.upcoming(8)];
-  const set = Math.max(...ahead) - 12 * Math.floor(Math.min(...ahead) / 12) <= span ? ahead : midis;
-  const lo = Math.min(...set), hi = Math.max(...set);
-  let base = 12 * Math.floor(lo / 12);
-  if (hi - base > span) base = 12 * Math.ceil((hi - span) / 12);
-  base = Math.max(12, Math.min(MAX_BASE, base));
-  if (base !== keymap.base) {
-    keymap.base = base;
-    layout();
+  const ahead = [...midis, ...player.upcomingWithin(LOOKAHEAD)];
+  const count = (base: number, ms: number[]) => ms.filter((m) => m >= base && m <= base + span).length;
+  const score = (base: number) => (strict ? count(base, midis) * 10000 : 0) + count(base, ahead);
+  const here = score(keymap.base);
+  let best = keymap.base, bestScore = here;
+  for (let base = 12; base <= MAX_BASE; base += 12) {
+    const s = score(base);
+    if (s > bestScore || (s === bestScore && Math.abs(base - keymap.base) < Math.abs(best - keymap.base))) {
+      best = base;
+      bestScore = s;
+    }
   }
+  if (best === keymap.base || (!strict && bestScore < here * STICKINESS + 1)) return;
+  keymap.base = best;
+  layout();
 }
 
 // ---------------- playing notes ----------------

@@ -10,7 +10,7 @@ export interface PlayerHost {
   labelMode(): LabelMode;
   setHints(h: Map<number, number>): void;
   flash(midi: number, on: boolean): void;
-  ensureVisible(midis: number[]): void;
+  ensureVisible(midis: number[], strict: boolean): void; // strict: this chord must become playable
   onState(): void; // play/pause/time changed
 }
 
@@ -167,10 +167,13 @@ export class Player {
     this.updateHints();
   }
 
-  /** MIDI notes of the next `n` chords after the playhead. */
-  upcoming(n: number) {
-    const i = this.chordAt(this.pos);
-    return this.chords.slice(i, i + n).flatMap((c) => c.notes.map((x) => x.midi));
+  /** MIDI notes of the chords starting in the next `secs` of song time, from the current one. */
+  upcomingWithin(secs: number) {
+    const end = Math.max(this.pos, 0) + secs;
+    const out: number[] = [];
+    for (let i = this.chordAt(this.pos - 0.05); i < this.chords.length && this.chords[i].t <= end; i++)
+      for (const n of this.chords[i].notes) out.push(n.midi);
+    return out;
   }
 
   /** Practice: first chord at/after the playhead that still has unplayed notes. */
@@ -207,7 +210,7 @@ export class Player {
           if (this.wait < 0) {
             this.wait = i;
             this.pending = this.unplayed(c);
-            this.host.ensureVisible(c.notes.map((n) => n.midi));
+            this.host.ensureVisible(c.notes.map((n) => n.midi), true);
           }
         }
       }
@@ -263,7 +266,7 @@ export class Player {
     if (key !== this.lastHintKey) {
       this.lastHintKey = key;
       this.host.setHints(hints);
-      if (hints.size) this.host.ensureVisible([...hints.keys()]);
+      if (hints.size) this.host.ensureVisible([...hints.keys()], this.mode === 'practice');
     }
   }
 
