@@ -124,6 +124,17 @@ kbd {
   border-top: 3px solid #b91c1c; background: #111;
   padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
+/* Drag handle on the red line above the keys (desktop). */
+.key-resize {
+  position: absolute; left: 0; right: 0; top: -9px; height: 14px; z-index: 2; cursor: ns-resize; touch-action: none;
+}
+.key-resize::after {
+  content: ''; position: absolute; left: 50%; top: 4px; width: 56px; height: 6px; margin-left: -28px;
+  border-radius: 3px; background: #b91c1c; opacity: 0; transition: opacity 0.15s;
+}
+.key-resize:hover::after, .key-resize:focus-visible::after, body.resizing .key-resize::after { opacity: 1; }
+.key-resize:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
+body.resizing { cursor: ns-resize; user-select: none; -webkit-user-select: none; }
 .oct {
   flex: none; width: 34px; border: 0; background: #1a1d25; color: var(--muted); font-size: 14px;
   touch-action: manipulation;
