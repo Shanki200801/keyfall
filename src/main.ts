@@ -68,6 +68,59 @@ function setZoom(dir: 1 | -1) {
   store.set('zoom', zoom);
 }
 $('zoom-in').addEventListener('click', () => setZoom(1));
+
+// Keyboard height: drag the bar above the keys (or focus it and use ↑ ↓). Mouse/trackpad only;
+// phones keep the CSS height. Stored per device; double-click or Enter resets.
+const KEY_H_MIN = 100, STAGE_MIN = 120, KEY_H_STEP = 20;
+const keyResize = $('key-resize');
+const wrap = keyResize.parentElement!;
+function keyHMax() {
+  return Math.max(KEY_H_MIN, wrap.offsetHeight + $('lane').parentElement!.offsetHeight - STAGE_MIN);
+}
+function setKeyH(h: number | null, save = true) {
+  const root = document.documentElement.style;
+  if (h === null) root.removeProperty('--key-h');
+  else root.setProperty('--key-h', `${Math.round(Math.max(KEY_H_MIN, Math.min(keyHMax(), h)))}px`);
+  if (save) store.set('keyH', h === null ? null : wrap.offsetHeight);
+  keyResize.setAttribute('aria-valuenow', String(wrap.offsetHeight));
+  keyResize.setAttribute('aria-valuemin', String(KEY_H_MIN));
+  keyResize.setAttribute('aria-valuemax', String(keyHMax()));
+}
+if (!coarse) {
+  const saved = store.get<number | null>('keyH', null);
+  if (saved) setKeyH(saved, false);
+  let drag: { y: number; h: number } | undefined;
+  keyResize.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    keyResize.setPointerCapture(e.pointerId);
+    drag = { y: e.clientY, h: wrap.offsetHeight };
+    document.body.classList.add('resizing');
+  });
+  keyResize.addEventListener('pointermove', (e) => drag && setKeyH(drag.h + drag.y - e.clientY, false));
+  const end = () => {
+    if (!drag) return;
+    drag = undefined;
+    document.body.classList.remove('resizing');
+    setKeyH(wrap.offsetHeight);
+  };
+  keyResize.addEventListener('pointerup', end);
+  keyResize.addEventListener('pointercancel', end);
+  keyResize.addEventListener('dblclick', () => setKeyH(null));
+  keyResize.addEventListener('keydown', (e) => {
+    const step = e.shiftKey ? KEY_H_STEP * 3 : KEY_H_STEP;
+    const h = wrap.offsetHeight;
+    const next = { ArrowUp: h + step, ArrowDown: h - step, PageUp: h + step * 3, PageDown: h - step * 3, Home: keyHMax(), End: KEY_H_MIN }[e.key];
+    if (next !== undefined) setKeyH(next);
+    else if (e.key === 'Enter') setKeyH(null);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  // Keep a saved height within bounds when the window gets smaller.
+  window.addEventListener('resize', () => {
+    if (store.get<number | null>('keyH', null)) setKeyH(store.get<number>('keyH', 0), false);
+  });
+} else keyResize.hidden = true;
 $('zoom-out').addEventListener('click', () => setZoom(-1));
 
 /** Highest base (the "q" key) allowed: on touch there is no keyboard map, so allow reaching the top octaves. */

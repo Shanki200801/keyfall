@@ -22,6 +22,7 @@ npm run build    # static site in dist/ (base path /keyfall/)
 
 - **Labels** cycles through four modes: key + note, keys only, note names only, or none.
 - **Instrument** opens a searchable picker of about 120 sounds, grouped by family: pianos, bells and mallets, organs, guitars (including ukulele), bass, strings, brass, reeds, flutes, synths, world instruments and percussion. Search by name or family, e.g. `sax` or `synth pad`. Samples load the first time you pick an instrument, and your choice is remembered.
+- **Keyboard height** (desktop): drag the red line above the keys to make the keyboard taller or shorter. You can also click the line and use `↑` `↓` (`Shift` for bigger steps), or `Home`/`End` for the largest and smallest sizes. Double-click or press `Enter` to reset. The − / + buttons change how many keys fit across.
 - **Sustain** lets notes ring after you release the key.
 - Connected MIDI keyboards work automatically (Web MIDI: Chrome and Edge).
 
