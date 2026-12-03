@@ -347,3 +347,12 @@ button.ext { background: none; border: 0; font-size: 14px; cursor: pointer; }
 .set-row input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
 .chord { position: absolute; left: 44px; top: -26px; z-index: 3; pointer-events: none; font-weight: 700; font-size: 14px; color: var(--accent); text-shadow: 0 1px 3px #000; }
 .chord.dim { color: var(--muted); font-weight: 600; }
+
+/* Focus: no lane, the keyboard takes the space (hints still light the keys). */
+body.focus .stage { flex: 0 0 0; min-height: 0; overflow: hidden; }
+body.focus .keyboard-wrap { flex: 1; height: auto; }
+body.focus .chord { top: 8px; font-size: 20px; }
+/* Presentation: only the lane and keys. */
+body.present .top, body.present .bar { display: none; }
+.present-exit { position: fixed; top: max(8px, env(safe-area-inset-top)); right: 8px; z-index: 20; opacity: 0.35; }
+.present-exit:hover, .present-exit:focus-visible { opacity: 1; }

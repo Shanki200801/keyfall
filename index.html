@@ -70,6 +70,7 @@
         <p>Open <b>Songs</b> to search BitMidi, The Session and Internet Archive, or drop in a MIDI, MusicXML or ABC file, or paste a letter sheet anywhere on the page.</p>
       </div>
     </main>
+    <button id="present-exit" class="chip present-exit" hidden title="Show controls (Esc)">✕</button>
 
     <div class="keyboard-wrap">
       <div id="chord" class="chord" hidden></div>
@@ -96,6 +97,15 @@
             <option value="0">Off</option><option value="1">1 bar</option><option value="2">2 bars</option><option value="4">4 bars</option>
           </select>
         </label>
+        <label class="set-row">Note hit effect
+          <select id="set-fx" aria-label="Note hit effect">
+            <option value="off">Off</option><option value="glow">Glow</option><option value="ripple">Ripple</option><option value="burst">Burst</option>
+          </select>
+        </label>
+        <label class="set-row">Focus: keyboard only
+          <input id="set-focus" type="checkbox" role="switch" aria-label="Hide the lane, show only the keyboard" />
+        </label>
+        <div class="set-row">Presentation mode <button id="set-present" class="chip">Hide controls</button></div>
         <label class="set-row">Note names
           <select id="set-names" aria-label="Note names">
             <option value="english">C D E (English)</option><option value="german">C D E H (German)</option>

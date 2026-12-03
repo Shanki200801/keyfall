@@ -1058,3 +1058,34 @@ function setTranspose(n: number, song = player.song) {
 }
 $('tr-down').addEventListener('click', () => setTranspose(semis - 1));
 $('tr-up').addEventListener('click', () => setTranspose(semis + 1));
+
+// ---------------- view: effects, focus, presentation ----------------
+const fx = $<HTMLSelectElement>('set-fx');
+fx.value = player.fx = store.get<Player['fx']>('fx', 'off');
+fx.addEventListener('change', () => {
+  player.fx = fx.value as Player['fx'];
+  store.set('fx', player.fx);
+});
+const focusBox = $<HTMLInputElement>('set-focus');
+function setFocus(on: boolean) {
+  document.body.classList.toggle('focus', on);
+  focusBox.checked = on;
+  store.set('focus', on);
+}
+focusBox.addEventListener('change', () => setFocus(focusBox.checked));
+setFocus(store.get('focus', false));
+function setPresent(on: boolean) {
+  document.body.classList.toggle('present', on);
+  $('present-exit').hidden = !on;
+  if (on) settings.close();
+}
+$('set-present').addEventListener('click', () => setPresent(true));
+$('present-exit').addEventListener('click', () => setPresent(false));
+window.addEventListener('keydown', (e) => {
+  if (typing(e.target)) return;
+  if (e.code === 'F8') setFocus(!document.body.classList.contains('focus'));
+  else if (e.code === 'F9') setPresent(!document.body.classList.contains('present'));
+  else if (e.code === 'Escape' && document.body.classList.contains('present')) setPresent(false);
+  else return;
+  e.preventDefault();
+});
