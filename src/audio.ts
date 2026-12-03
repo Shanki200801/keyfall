@@ -153,6 +153,53 @@ export class Audio {
     this.sounding.clear();
   }
 
+  /** True while an offline render swaps Tone's global context: live notes must wait. */
+  rendering = false;
+
+  /**
+   * Render notes to audio in an offline context, with the loaded instrument (or the synth
+   * fallback), the volume setting and the instrument's filter. Times are in seconds.
+   */
+  async render(notes: { t: number; dur: number; midi: number; vel: number }[], seconds: number): Promise<AudioBuffer> {
+    this.stopAll();
+    this.rendering = true;
+    try {
+      const inst = instrumentById(this.activeId || this.instrument);
+      const live = this.active;
+      const level = this.vol.volume.value;
+      // Reuse the samples already decoded for live playing instead of fetching them again.
+      const decoded: Record<string, AudioBuffer> = {};
+      for (const [k, b] of (live as any)?._buffers?._buffers ?? []) if (b.loaded) decoded[k] = b.get();
+      const reuse = !!live && Object.keys(decoded).length > 0;
+      const buf = await Tone.Offline(async () => {
+        const out = new Tone.Volume(level).toDestination();
+        let voice: { triggerAttackRelease: Function };
+        if (live) {
+          const s = new Tone.Sampler({
+            urls: reuse ? decoded : inst.urls,
+            baseUrl: reuse ? undefined : inst.baseUrl,
+            release: inst.release,
+            volume: inst.volume ?? 0,
+          });
+          if (inst.filter) s.chain(inst.filter(), out);
+          else s.connect(out);
+          await Tone.loaded();
+          voice = s;
+        } else {
+          voice = new Tone.PolySynth(Tone.Synth, {
+            oscillator: { type: 'triangle' },
+            envelope: { attack: 0.005, decay: 0.3, sustain: 0.3, release: 1 },
+          }).connect(out);
+        }
+        for (const n of notes)
+          voice.triggerAttackRelease(Tone.Frequency(n.midi, 'midi').toFrequency(), Math.max(n.dur, 0.08), n.t, n.vel);
+      }, seconds, 2, 44100);
+      return buf.get()!;
+    } finally {
+      this.rendering = false;
+    }
+  }
+
   now() {
     return Tone.now();
   }

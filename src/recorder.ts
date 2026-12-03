@@ -62,3 +62,22 @@ export function songToMidi(song: Song): Uint8Array {
   });
   return midi.toArray();
 }
+
+/** Encode audio as a 16-bit PCM WAV file. Peaks above full scale are scaled down, never up. */
+export function audioToWav(buf: AudioBuffer): Uint8Array {
+  const ch = buf.numberOfChannels, len = buf.length, data = new Int16Array(len * ch);
+  const chans = Array.from({ length: ch }, (_, c) => buf.getChannelData(c));
+  let peak = 0;
+  for (const c of chans) for (let i = 0; i < len; i++) peak = Math.max(peak, Math.abs(c[i]));
+  const gain = peak > 0.98 ? 0.98 / peak : 1;
+  for (let i = 0; i < len; i++)
+    for (let c = 0; c < ch; c++) data[i * ch + c] = Math.round(Math.max(-1, Math.min(1, chans[c][i] * gain)) * 32767);
+  const out = new Uint8Array(44 + data.byteLength), v = new DataView(out.buffer);
+  const str = (o: number, s: string) => [...s].forEach((x, i) => v.setUint8(o + i, x.charCodeAt(0)));
+  str(0, 'RIFF'); v.setUint32(4, 36 + data.byteLength, true); str(8, 'WAVEfmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, ch, true);
+  v.setUint32(24, buf.sampleRate, true); v.setUint32(28, buf.sampleRate * ch * 2, true);
+  v.setUint16(32, ch * 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, data.byteLength, true);
+  out.set(new Uint8Array(data.buffer), 44);
+  return out;
+}
