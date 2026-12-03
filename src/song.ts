@@ -5,6 +5,8 @@ export interface Note {
   midi: number;  // MIDI pitch
   vel: number;   // 0..1
   track: number; // index into Song.tracks
+  m0?: number;   // pitch as loaded, before transposing
+  hand?: 0 | 1;  // 0 left, 1 right (estimated)
 }
 
 export interface TrackInfo {
@@ -75,7 +77,47 @@ export function toChords(song: Song, eps = 0.04): Chord[] {
   return chords;
 }
 
-const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+export type NameStyle = 'english' | 'german' | 'solfege' | 'sargam';
+const STYLES: Record<NameStyle, string[]> = {
+  english: ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'],
+  german: ['C', 'Cis', 'D', 'Dis', 'E', 'F', 'Fis', 'G', 'Gis', 'A', 'B', 'H'],
+  solfege: ['Do', 'Do#', 'Re', 'Re#', 'Mi', 'Fa', 'Fa#', 'Sol', 'Sol#', 'La', 'La#', 'Si'],
+  sargam: ['Sa', 're', 'Re', 'ga', 'Ga', 'Ma', 'ma', 'Pa', 'dha', 'Dha', 'ni', 'Ni'], // lowercase = komal/tivra
+};
+let style: NameStyle = 'english';
+export const setNameStyle = (s: NameStyle) => (style = s);
 export const noteName = (m: number, octave = true) =>
-  NAMES[m % 12] + (octave ? Math.floor(m / 12) - 1 : '');
+  STYLES[style][m % 12] + (octave ? Math.floor(m / 12) - 1 : '');
 export const isBlack = (m: number) => [1, 3, 6, 8, 10].includes(m % 12);
+
+/** Shift every note by `semis`, folding back into the 88 keys. Always relative to the loaded pitches. */
+export function transposeSong(song: Song, semis: number) {
+  for (const n of song.notes) {
+    n.m0 ??= n.midi;
+    let m = n.m0 + semis;
+    while (m > 108) m -= 12;
+    while (m < 21) m += 12;
+    n.midi = m;
+  }
+}
+
+/** Estimate left/right hand per note: two parts split by pitch, otherwise two drifting hand centres. */
+export function assignHands(song: Song) {
+  const avg = song.tracks.map((_, i) => {
+    const ns = song.notes.filter((n) => n.track === i);
+    return ns.length ? ns.reduce((a, n) => a + (n.m0 ?? n.midi), 0) / ns.length : 0;
+  });
+  if (song.tracks.length === 2 && song.tracks.every((t) => t.noteCount)) {
+    const right = avg[0] >= avg[1] ? 0 : 1;
+    for (const n of song.notes) n.hand = n.track === right ? 1 : 0;
+    return;
+  }
+  let L = 48, R = 72; // centres follow the music, never closer than an octave
+  for (const n of song.notes) {
+    const m = n.m0 ?? n.midi;
+    n.hand = Math.abs(m - R) < Math.abs(m - L) ? 1 : 0;
+    if (n.hand) R += (m - R) * 0.1;
+    else L += (m - L) * 0.1;
+    if (R - L < 12) n.hand ? (L = R - 12) : (R = L + 12);
+  }
+}

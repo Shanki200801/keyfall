@@ -341,3 +341,9 @@ button.ext { background: none; border: 0; font-size: 14px; cursor: pointer; }
 .settings { display: grid; gap: 10px; }
 .set-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; }
 .set-row select { background: var(--panel-2); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; }
+
+.stepper { display: inline-flex; align-items: center; gap: 8px; }
+.stepper output { min-width: 2.2em; text-align: center; font-variant-numeric: tabular-nums; }
+.set-row input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
+.chord { position: absolute; left: 44px; top: -26px; z-index: 3; pointer-events: none; font-weight: 700; font-size: 14px; color: var(--accent); text-shadow: 0 1px 3px #000; }
+.chord.dim { color: var(--muted); font-weight: 600; }

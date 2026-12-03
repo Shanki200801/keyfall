@@ -18,6 +18,7 @@ export interface PlayerHost {
 
 const TRACK_COLORS = ['#2dd4bf', '#f59e0b', '#a78bfa', '#f472b6'];
 
+
 export class Player {
   song?: Song;
   chords: Chord[] = [];
@@ -38,6 +39,7 @@ export class Player {
   pxPerSec = 150;
   leadIn = 2.5; // real seconds of scroll-in before the first note
   metro = false;
+  handColors = false; // colour by left/right hand instead of by part
   countIn = 0; // bars of clicks before the song (0 = silent lead-in)
   loop?: { a: number; b: number };
   private colors?: { dim: string; accent: string; ok: string };
@@ -164,6 +166,16 @@ export class Player {
   }
   private resetBeat() {
     this.beat = Math.ceil((this.pos - this.grid.origin) / this.spb - 1e-6);
+  }
+
+  refreshHints() {
+    this.lastHintKey = '';
+    this.updateHints();
+  }
+
+  /** Colour slot for a note: right hand teal, left hand amber when colouring by hand. */
+  colorIdx(n: { track: number; hand?: number }) {
+    return this.handColors ? (n.hand ? 0 : 1) : n.track;
   }
 
   /** Tap along with the beat while the song plays; sets tempo and where the beats fall. */
@@ -356,11 +368,11 @@ export class Player {
     if (this.song && this.mode !== 'demo') {
       if (this.mode === 'practice') {
         const c = this.chords[this.wait >= 0 ? this.wait : this.nextOpen()];
-        if (c) for (const n of c.notes) if (this.wait >= 0 ? this.pending.has(n.midi) : !this.hits.has(this.noteIndex.get(n)!)) hints.set(n.midi, n.track);
+        if (c) for (const n of c.notes) if (this.wait >= 0 ? this.pending.has(n.midi) : !this.hits.has(this.noteIndex.get(n)!)) hints.set(n.midi, this.colorIdx(n));
       } else {
         const i = this.chordAt(this.pos - 0.05);
         const c = this.chords[i];
-        if (c && c.t - this.pos < 0.6 * this.rate) for (const n of c.notes) hints.set(n.midi, n.track);
+        if (c && c.t - this.pos < 0.6 * this.rate) for (const n of c.notes) hints.set(n.midi, this.colorIdx(n));
       }
     }
     const key = [...hints].join();
@@ -473,7 +485,7 @@ export class Player {
         const hit = this.hits.has(this.noteIndex.get(n)!);
         const past = c.t < this.pos - 0.05;
         g.font = `${reach ? 700 : 500} ${Math.round(size * scale * (txt.length > 2 ? 0.7 : 1))}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-        g.fillStyle = hit ? ok : past ? dim : isWait && this.pending.has(n.midi) ? accent : reach ? TRACK_COLORS[n.track % 4] : dim;
+        g.fillStyle = hit ? ok : past ? dim : isWait && this.pending.has(n.midi) ? accent : reach ? TRACK_COLORS[this.colorIdx(n) % 4] : dim;
         if (!reach && !past) g.globalAlpha = 0.75;
         if (showKey) this.drawKey(g, txt, x, y, Math.round(size * scale), sorted.length > 1);
         else g.fillText(txt, x, y);
