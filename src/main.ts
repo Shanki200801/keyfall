@@ -973,7 +973,7 @@ function toggleRecord(on = !recorder.recording) {
   loadSong(song);
   player.setMode('demo');
   store.set('mode', 'demo');
-  setStatus('Saved to Songs > History. Press play to hear it, or ⬇ .mid to export.');
+  setStatus('Recording saved. Press play, or ⬇ to export.');
   setTimeout(() => setStatus(''), 6000);
 }
 $('btn-rec').addEventListener('click', () => toggleRecord());
