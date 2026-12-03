@@ -29,6 +29,7 @@ npm run build    # static site in dist/ (base path /keyfall/)
 - **« »** or `Shift`+`←` `→` step one chord at a time and sound it.
 - **Metronome**, optional **count-in** (Settings, 1/2/4 bars) and **Tap** (tap along or press `Enter`, saved per song). Tempo comes from the MIDI file when it has one, otherwise 100 bpm until you tap.
 - **Settings** holds the rest: transpose, note names (English, German, Solfège, Sargam), colour by hand, note hit effect, count-in, **Focus** (keyboard only, `F8`) and **Presentation** (hide controls, `F9`, `Esc` to leave). The chord you hold is named above the keys.
+- **Export audio (.wav)** in Settings renders the loaded song offline with the current instrument, tempo and transpose (your parts plus backing), plus a 2 s tail. Up to 8 minutes.
 - Connected MIDI keyboards work automatically (Web MIDI: Chrome and Edge).
 
 ## Songs

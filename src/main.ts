@@ -3,7 +3,7 @@ import { Audio } from './audio';
 import { INSTRUMENTS, instrumentById } from './instruments';
 import { KeyMap, KEY_SPAN } from './keymap';
 import { Piano, type LabelMode } from './piano';
-import { Recorder, songToMidi } from './recorder';
+import { Recorder, audioToWav, songToMidi } from './recorder';
 import { Player, type Mode } from './player';
 import { assignHands, noteName, setNameStyle, transposeSong, type NameStyle, type Song } from './song';
 import { chordName } from './chords';
@@ -185,7 +185,7 @@ function showChord() {
 
 // ---------------- playing notes ----------------
 function press(midi: number, vel = 0.8) {
-  if (midi < 21 || midi > 108) return;
+  if (midi < 21 || midi > 108 || audio.rendering) return;
   held.add(midi);
   audio.noteOn(midi, vel);
   recorder.noteOn(midi, vel);
@@ -973,7 +973,7 @@ function toggleRecord(on = !recorder.recording) {
   loadSong(song);
   player.setMode('demo');
   store.set('mode', 'demo');
-  setStatus('Saved to Songs > History. Press play to hear it, or ⬇ .mid to export.');
+  setStatus('Recording saved. Press play, or ⬇ to export.');
   setTimeout(() => setStatus(''), 6000);
 }
 $('btn-rec').addEventListener('click', () => toggleRecord());
@@ -1088,4 +1088,37 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'Escape' && document.body.classList.contains('present')) setPresent(false);
   else return;
   e.preventDefault();
+});
+
+// ---------------- export audio (.wav) ----------------
+const TAIL = 2, MAX_SECONDS = 480;
+$('set-wav').addEventListener('click', async () => {
+  const s = player.song, btn = $<HTMLButtonElement>('set-wav');
+  if (!s) return setStatus('Load or record a song first.'), settings.close();
+  const rate = player.rate;
+  // As heard: your parts plus the backing, at the current tempo and transpose.
+  const notes = s.notes
+    .filter((n) => s.tracks[n.track]?.enabled || player.backing)
+    .map((n) => ({ t: n.t / rate, dur: n.dur / rate, midi: n.midi, vel: n.vel }));
+  const seconds = Math.max(...notes.map((n) => n.t + n.dur)) + TAIL;
+  if (!notes.length || seconds > MAX_SECONDS) {
+    setStatus(notes.length ? 'Too long to render in the browser (limit 8 minutes).' : 'No parts are enabled.');
+    return;
+  }
+  player.pause();
+  btn.disabled = true;
+  btn.textContent = 'Rendering…';
+  try {
+    const buf = await audio.render(notes, seconds);
+    const url = URL.createObjectURL(new Blob([new Uint8Array(audioToWav(buf))], { type: 'audio/wav' }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: `${s.title.replace(/[^\w\- ]+/g, '').trim() || 'song'}.wav` });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setStatus('');
+  } catch {
+    setStatus("Couldn't render the audio.");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Export';
+  }
 });
