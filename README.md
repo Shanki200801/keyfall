@@ -22,6 +22,7 @@ npm run build    # static site in dist/ (base path /keyfall/)
 
 - **Labels** cycles through four modes: key + note, keys only, note names only, or none.
 - **Sustain** lets notes ring after you release the key.
+- **Record** captures what you play (keys, mouse, touch or MIDI). Stop to replay it in Demo mode; it is kept in Songs > History. **⬇ .mid** exports the loaded song as a MIDI file.
 - Connected MIDI keyboards work automatically (Web MIDI: Chrome and Edge).
 
 ## Songs

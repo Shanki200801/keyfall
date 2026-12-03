@@ -2,6 +2,7 @@ import './style.css';
 import { Audio } from './audio';
 import { KeyMap, KEY_SPAN } from './keymap';
 import { Piano, type LabelMode } from './piano';
+import { Recorder, songToMidi } from './recorder';
 import { Player, type Mode } from './player';
 import { noteName, type Song } from './song';
 import { importBytes, importText, importUrl } from './importers/detect';
@@ -32,6 +33,7 @@ const keymap = new KeyMap();
 const piano = new Piano($('piano'));
 let labelMode: LabelMode = store.get<LabelMode>('labels', coarse ? 'cde' : 'both');
 const held = new Set<number>();
+const recorder = new Recorder();
 
 audio.onStatus = (s) => setStatus(s);
 function setStatus(s: string) {
@@ -103,12 +105,14 @@ function press(midi: number, vel = 0.8) {
   if (midi < 21 || midi > 108) return;
   held.add(midi);
   audio.noteOn(midi, vel);
+  recorder.noteOn(midi, vel);
   piano.setDown(midi, true);
   player.press(midi);
 }
 function release(midi: number) {
   held.delete(midi);
   audio.noteOff(midi);
+  recorder.noteOff(midi);
   piano.setDown(midi, false);
 }
 piano.onPress = (m) => press(m);
@@ -325,6 +329,7 @@ function fitPartsToScreen(song: Song) {
 }
 
 function loadSong(song: Song) {
+  if (recorder.recording) toggleRecord(false);
   audio.stopAll();
   fitPartsToScreen(song);
   player.load(song);
@@ -630,3 +635,44 @@ window.addEventListener('paste', (e) => {
 applyLabels();
 layout();
 updateBar();
+
+// ---------------- record + export ----------------
+let recTimer = 0;
+function toggleRecord(on = !recorder.recording) {
+  if (on === recorder.recording) return;
+  const btn = $('btn-rec'), label = $('rec-label');
+  if (on) {
+    player.pause();
+    recorder.start();
+    btn.classList.add('rec');
+    recTimer = window.setInterval(() => {
+      label.textContent = `Stop ${fmt(recorder.elapsed)}`;
+    }, 250);
+    label.textContent = 'Stop 0:00';
+    setStatus('Recording: play something. Click Stop to finish.');
+    return;
+  }
+  clearInterval(recTimer);
+  btn.classList.remove('rec');
+  label.textContent = 'Record';
+  const d = new Date();
+  const song = recorder.stop(`Recording ${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
+  if (!song) return setStatus('Nothing recorded.');
+  loadSong(song);
+  player.setMode('demo');
+  store.set('mode', 'demo');
+  setStatus('Saved to Songs > History. Press play to hear it, or ⬇ .mid to export.');
+  setTimeout(() => setStatus(''), 6000);
+}
+$('btn-rec').addEventListener('click', () => toggleRecord());
+
+$('btn-export').addEventListener('click', () => {
+  const s = player.song;
+  if (!s) return;
+  const url = URL.createObjectURL(new Blob([new Uint8Array(songToMidi(s))], { type: 'audio/midi' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${s.title.replace(/[^\w\- ]+/g, '').trim() || 'song'}.mid`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
