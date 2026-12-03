@@ -19,6 +19,7 @@
       <nav class="tools">
         <button id="btn-songs" class="tool primary" title="Songs"><span class="ic">♫</span><span>Songs</span></button>
         <button id="btn-rec" class="tool" title="Record what you play"><span class="ic">●</span><span id="rec-label">Record</span></button>
+        <button id="btn-inst" class="tool inst" title="Instrument"><span class="ic">🎹</span><span id="inst-name">Grand piano</span></button>
         <button id="btn-sustain" class="tool on" title="Sustain"><span class="ic">◉</span><span>Sustain</span></button>
         <button id="btn-labels" class="tool" title="Key labels: keys + notes / keys / notes / none"><span class="ic" id="labels-ic">QW</span><span>Labels</span></button>
         <button id="btn-fs" class="tool" title="Fullscreen" hidden><span class="ic">⛶</span><span>Fullscreen</span></button>
@@ -63,6 +64,8 @@
     </main>
 
     <div class="keyboard-wrap">
+      <div id="key-resize" class="key-resize" role="separator" aria-orientation="horizontal" aria-label="Keyboard height" tabindex="0"
+        title="Drag to resize the keyboard · ↑ ↓ when focused · double-click to reset"></div>
       <button id="oct-down" class="oct" aria-label="Octave down" title="Octave down (←)">◀</button>
       <div id="piano" class="piano"></div>
       <button id="oct-up" class="oct" aria-label="Octave up" title="Octave up (→)">▶</button>
@@ -73,6 +76,14 @@
       </div>
     </div>
 
+    <dialog id="inst-picker" class="library picker">
+      <div class="lib-head">
+        <input id="inst-q" type="search" placeholder="Search instruments…" autocomplete="off" enterkeyhint="done" aria-label="Search instruments" />
+        <button id="inst-close" class="icon" aria-label="Close">✕</button>
+      </div>
+      <div id="inst-list" class="lib-body inst-list"></div>
+    </dialog>
+
     <dialog id="library" class="library">
       <div class="lib-head">
         <input id="q" type="search" placeholder="Search songs, artists, tunes…" autocomplete="off" enterkeyhint="search" />
@@ -81,6 +92,7 @@
       <div class="lib-tabs" role="tablist">
         <button data-tab="search" class="on">Search</button>
         <button data-tab="import">Import</button>
+        <button data-tab="mine">My songs</button>
         <button data-tab="history">Recent</button>
       </div>
       <div class="lib-body">
@@ -89,6 +101,11 @@
           <div id="results" class="results"></div>
         </div>
         <div data-pane="import" hidden>
+          <div class="field">
+            <label for="import-name">Save to My songs as (optional)</label>
+            <input id="import-name" type="text" maxlength="80" autocomplete="off" placeholder="Give it a name to keep it, e.g. Für Elise – right hand" />
+            <small id="name-hint" class="hint"></small>
+          </div>
           <label id="drop" class="drop">
             <input id="file" type="file" accept=".mid,.midi,.kar,.xml,.musicxml,.mxl,.abc,.txt" hidden />
             <b>Drop a file or tap to browse</b>
@@ -102,11 +119,13 @@
             <label for="paste">Paste notes</label>
             <textarea id="paste" rows="6" placeholder="Letter sheet:   t t o o p p o   [tu] y
 Note names:     C4 E4 G4:2 [C4 E4 G4]
+                E – D# – E – B – D – C – A
 ABC:            X:1 / K:G / GABc dedB…
 MusicXML:       <score-partwise…"></textarea>
             <div class="row"><span id="detected" class="muted"></span><button id="paste-go" class="chip primary">Load</button></div>
           </div>
         </div>
+        <div data-pane="mine" hidden><div id="mine" class="results"></div></div>
         <div data-pane="history" hidden><div id="history" class="results"></div></div>
       </div>
       <p id="lib-msg" class="lib-msg" role="status"></p>

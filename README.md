@@ -21,6 +21,8 @@ npm run build    # static site in dist/ (base path /keyfall/)
 | `Backspace` | Restart the song |
 
 - **Labels** cycles through four modes: key + note, keys only, note names only, or none.
+- **Instrument** opens a searchable picker of about 120 sounds, grouped by family: pianos, bells and mallets, organs, guitars (including ukulele), bass, strings, brass, reeds, flutes, synths, world instruments and percussion. Search by name or family, e.g. `sax` or `synth pad`. Samples load the first time you pick an instrument, and your choice is remembered.
+- **Keyboard height** (desktop): drag the red line above the keys to make the keyboard taller or shorter. You can also click the line and use `↑` `↓` (`Shift` for bigger steps), or `Home`/`End` for the largest and smallest sizes. Double-click or press `Enter` to reset. The − / + buttons change how many keys fit across.
 - **Sustain** lets notes ring after you release the key.
 - **Record** captures what you play (keys, mouse, touch or MIDI). Stop to replay it in Demo mode; it is kept in Songs > History. **⬇ .mid** exports the loaded song as a MIDI file.
 - Connected MIDI keyboards work automatically (Web MIDI: Chrome and Edge).
@@ -42,8 +44,15 @@ npm run build    # static site in dist/ (base path /keyfall/)
 - MusicXML (`<score-partwise>`)
 - Compressed MusicXML `.mxl` (a zip; `META-INF/container.xml` points to the score)
 - ABC (`X:` / `K:` headers)
-- Note names, e.g. `C4 E4 G4:2 [C4 E4 G4] R`
+- Note names, e.g. `C4 E4 G4:2 [C4 E4 G4] R`. Also accepted:
+  - no octaves: `E D# E B D C A` (each note goes to the octave closest to the one before it)
+  - lowercase, when the whole text is notes: `e d# e b`
+  - solfège: `Do Re Mi Fa Sol La Si`
+  - separators between notes: spaces, commas, bar lines, dashes, arrows, `E-D#-E`
+  - words mixed in, which are skipped: `Twinkle: C C G G A A G`
 - virtualpiano-style letter sheets, e.g. `t t o o p p o [tu]`
+
+Text that doesn't look like any of these shows an error instead of playing random notes.
 
 You can also paste song text or a link straight into the search box, or anywhere on the page.
 
@@ -55,11 +64,14 @@ You can also paste song text or a link straight into the search box, or anywhere
 
 **Parts** chooses which tracks or hands you play. The unchecked parts can play along as backing.
 
-Recently opened songs are kept in `localStorage`.
+**My songs.** Type a name in Import before loading a file, link or pasted notes, and the song is saved under that name. My songs lists them, with rename and delete, and they also show up in search. Names must be unique; case and extra spaces are ignored, so `Für Elise` and `für  elise` count as the same name. Imports without a name just play and aren't saved.
+
+My songs and recently opened songs are kept in `localStorage`, so they stay in that browser on that device. If storage fills up, the oldest Recent entries are dropped to make room. My songs are never dropped automatically.
 
 ## Limitations
 
 - MusicXML repeats are not expanded. Grace notes are skipped.
 - Multi-instrument MIDI arrangements enable only the two busiest tracks at first. Use **Parts** to change this.
 - Sources that block cross-origin requests (MuseScore, most MIDI sites) can't be loaded directly. Download the file and drop it in instead.
-- Piano samples: Salamander Grand (CC-BY), loaded from tonejs.github.io. If the samples can't load, a synth is used instead.
+- Piano samples: Salamander Grand (CC-BY), loaded from tonejs.github.io. Other instruments: FluidR3 GM soundfont (MIT), loaded from gleitz.github.io/midi-js-soundfonts. If an instrument's samples can't load after one retry, it's hidden from the picker and the previous instrument stays on. A synth is used only if no instrument has loaded yet.
+- There are no free ukulele samples, so Ukulele is the nylon guitar with the low body resonance filtered out and a shorter release.

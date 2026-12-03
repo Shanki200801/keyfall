@@ -1,5 +1,6 @@
 import './style.css';
 import { Audio } from './audio';
+import { INSTRUMENTS, instrumentById } from './instruments';
 import { KeyMap, KEY_SPAN } from './keymap';
 import { Piano, type LabelMode } from './piano';
 import { Recorder, songToMidi } from './recorder';
@@ -36,6 +37,7 @@ const held = new Set<number>();
 const recorder = new Recorder();
 
 audio.onStatus = (s) => setStatus(s);
+audio.setInstrument(store.get('instrument', 'piano'));
 function setStatus(s: string) {
   $('status').textContent = s;
 }
@@ -68,6 +70,59 @@ function setZoom(dir: 1 | -1) {
   store.set('zoom', zoom);
 }
 $('zoom-in').addEventListener('click', () => setZoom(1));
+
+// Keyboard height: drag the bar above the keys (or focus it and use ↑ ↓). Mouse/trackpad only;
+// phones keep the CSS height. Stored per device; double-click or Enter resets.
+const KEY_H_MIN = 100, STAGE_MIN = 120, KEY_H_STEP = 20;
+const keyResize = $('key-resize');
+const wrap = keyResize.parentElement!;
+function keyHMax() {
+  return Math.max(KEY_H_MIN, wrap.offsetHeight + $('lane').parentElement!.offsetHeight - STAGE_MIN);
+}
+function setKeyH(h: number | null, save = true) {
+  const root = document.documentElement.style;
+  if (h === null) root.removeProperty('--key-h');
+  else root.setProperty('--key-h', `${Math.round(Math.max(KEY_H_MIN, Math.min(keyHMax(), h)))}px`);
+  if (save) store.set('keyH', h === null ? null : wrap.offsetHeight);
+  keyResize.setAttribute('aria-valuenow', String(wrap.offsetHeight));
+  keyResize.setAttribute('aria-valuemin', String(KEY_H_MIN));
+  keyResize.setAttribute('aria-valuemax', String(keyHMax()));
+}
+if (!coarse) {
+  const saved = store.get<number | null>('keyH', null);
+  if (saved) setKeyH(saved, false);
+  let drag: { y: number; h: number } | undefined;
+  keyResize.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    keyResize.setPointerCapture(e.pointerId);
+    drag = { y: e.clientY, h: wrap.offsetHeight };
+    document.body.classList.add('resizing');
+  });
+  keyResize.addEventListener('pointermove', (e) => drag && setKeyH(drag.h + drag.y - e.clientY, false));
+  const end = () => {
+    if (!drag) return;
+    drag = undefined;
+    document.body.classList.remove('resizing');
+    setKeyH(wrap.offsetHeight);
+  };
+  keyResize.addEventListener('pointerup', end);
+  keyResize.addEventListener('pointercancel', end);
+  keyResize.addEventListener('dblclick', () => setKeyH(null));
+  keyResize.addEventListener('keydown', (e) => {
+    const step = e.shiftKey ? KEY_H_STEP * 3 : KEY_H_STEP;
+    const h = wrap.offsetHeight;
+    const next = { ArrowUp: h + step, ArrowDown: h - step, PageUp: h + step * 3, PageDown: h - step * 3, Home: keyHMax(), End: KEY_H_MIN }[e.key];
+    if (next !== undefined) setKeyH(next);
+    else if (e.key === 'Enter') setKeyH(null);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  // Keep a saved height within bounds when the window gets smaller.
+  window.addEventListener('resize', () => {
+    if (store.get<number | null>('keyH', null)) setKeyH(store.get<number>('keyH', 0), false);
+  });
+} else keyResize.hidden = true;
 $('zoom-out').addEventListener('click', () => setZoom(-1));
 
 /** Highest base (the "q" key) allowed: on touch there is no keyboard map, so allow reaching the top octaves. */
@@ -82,22 +137,38 @@ function shiftOctave(d: number) {
 const reachable = (m: number) =>
   m >= piano.lowMidi && m <= piano.highMidi && (coarse || keymap.inRange(m));
 
-/** Auto-follow: move the octave so the current chord (and ideally the phrase ahead) is playable. */
-function ensureVisible(midis: number[]) {
+/**
+ * Auto-follow: move the octave so the music ahead is playable.
+ *
+ * The keyboard map always starts on a C and covers about three octaves, which is often less than
+ * the distance between a piece's bass and melody. Following each chord on its own made the map jump
+ * back and forth between them several times a second, relabelling every note in the lane. Instead,
+ * pick the octave that covers the most notes in the next few seconds, and only move when it's
+ * clearly better. Notes left out are drawn dimmed. `strict` (Practice, which waits for every note)
+ * puts the current chord first and uses the lookahead to break ties.
+ */
+const LOOKAHEAD = 4;     // seconds of song considered when choosing the octave
+const STICKINESS = 1.25; // Play Along moves only if the new octave covers this much more of the lookahead
+function ensureVisible(midis: number[], strict = false) {
   if (midis.every(reachable)) return;
   // Semitones playable from a C: the smaller of the visible keys and the keyboard map.
   const viewSpan = piano.highMidi - piano.lowMidi;
   const span = Math.min(viewSpan, coarse ? viewSpan : KEY_SPAN - 1);
-  const ahead = [...midis, ...player.upcoming(8)];
-  const set = Math.max(...ahead) - 12 * Math.floor(Math.min(...ahead) / 12) <= span ? ahead : midis;
-  const lo = Math.min(...set), hi = Math.max(...set);
-  let base = 12 * Math.floor(lo / 12);
-  if (hi - base > span) base = 12 * Math.ceil((hi - span) / 12);
-  base = Math.max(12, Math.min(MAX_BASE, base));
-  if (base !== keymap.base) {
-    keymap.base = base;
-    layout();
+  const ahead = [...midis, ...player.upcomingWithin(LOOKAHEAD)];
+  const count = (base: number, ms: number[]) => ms.filter((m) => m >= base && m <= base + span).length;
+  const score = (base: number) => (strict ? count(base, midis) * 10000 : 0) + count(base, ahead);
+  const here = score(keymap.base);
+  let best = keymap.base, bestScore = here;
+  for (let base = 12; base <= MAX_BASE; base += 12) {
+    const s = score(base);
+    if (s > bestScore || (s === bestScore && Math.abs(base - keymap.base) < Math.abs(best - keymap.base))) {
+      best = base;
+      bestScore = s;
+    }
   }
+  if (best === keymap.base || (!strict && bestScore < here * STICKINESS + 1)) return;
+  keymap.base = best;
+  layout();
 }
 
 // ---------------- playing notes ----------------
@@ -140,7 +211,7 @@ const typing = (t: EventTarget | null) =>
 const codeHeld = new Map<string, number>();
 
 window.addEventListener('keydown', (e) => {
-  if ($<HTMLDialogElement>('library').open || typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+  if ($<HTMLDialogElement>('library').open || picker.open || typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
     e.preventDefault();
     if (!e.repeat) shiftOctave(e.code === 'ArrowLeft' ? -1 : 1);
@@ -229,6 +300,65 @@ document.addEventListener('fullscreenchange', () => fsBtn.classList.toggle('on',
 
 if ('serviceWorker' in navigator && import.meta.env.PROD)
   navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {});
+
+// ---------------- instrument picker ----------------
+const picker = $<HTMLDialogElement>('inst-picker');
+const instQ = $<HTMLInputElement>('inst-q');
+function showInstrument() {
+  const name = instrumentById(audio.instrument).name;
+  $('inst-name').textContent = audio.loading ? `Loading ${name}…` : name;
+  $('btn-inst').classList.toggle('loading', audio.loading);
+  $('btn-inst').title = audio.loading ? `Loading ${name}…` : 'Instrument';
+}
+function pickInstrument(id: string) {
+  audio.setInstrument(id);
+  store.set('instrument', id);
+  picker.close();
+}
+function renderInstruments() {
+  const words = instQ.value.toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = INSTRUMENTS.filter((i) => !audio.unavailable.has(i.id) && words.every((w) => `${i.name} ${i.group}`.toLowerCase().includes(w)));
+  const list = $('inst-list');
+  list.replaceChildren();
+  if (!matches.length) {
+    list.append(Object.assign(document.createElement('p'), { className: 'muted', textContent: 'No instruments match.' }));
+    return;
+  }
+  let group = '', grid: HTMLElement | undefined;
+  for (const i of matches) {
+    if (i.group !== group) {
+      group = i.group;
+      grid = Object.assign(document.createElement('div'), { className: 'inst-grid' });
+      list.append(Object.assign(document.createElement('h3'), { textContent: group }), grid);
+    }
+    const b = Object.assign(document.createElement('button'), { textContent: i.name, className: 'inst-opt' });
+    b.classList.toggle('on', i.id === audio.instrument);
+    b.classList.toggle('loading', i.id === audio.instrument && audio.loading);
+    b.addEventListener('click', () => pickInstrument(i.id));
+    grid!.append(b);
+  }
+}
+$('btn-inst').addEventListener('click', () => {
+  instQ.value = '';
+  renderInstruments();
+  picker.showModal();
+  if (!coarse) instQ.focus();
+  picker.querySelector<HTMLElement>('.inst-opt.on')?.scrollIntoView({ block: 'center' });
+});
+instQ.addEventListener('input', renderInstruments);
+instQ.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  const first = picker.querySelector<HTMLButtonElement>('.inst-opt');
+  if (first) first.click();
+});
+audio.onChange = () => {
+  showInstrument();
+  store.set('instrument', audio.instrument); // after a failed load this is the previous one again
+  if (picker.open) renderInstruments();
+};
+$('inst-close').addEventListener('click', () => picker.close());
+picker.addEventListener('click', (e) => e.target === picker && picker.close());
+showInstrument();
 
 const vol = $<HTMLInputElement>('volume');
 vol.value = String(store.get('volume', 0.8));
@@ -390,6 +520,7 @@ function showTab(tab: string) {
   document.querySelectorAll<HTMLElement>('.lib-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   document.querySelectorAll<HTMLElement>('[data-pane]').forEach((p) => (p.hidden = p.dataset.pane !== tab));
   if (tab === 'history') renderHistory();
+  if (tab === 'mine') renderMySongs();
   libMsg('');
 }
 document.querySelector('.lib-tabs')!.addEventListener('click', (e) => {
@@ -461,6 +592,11 @@ function resultRow(r: SearchResult) {
 function renderDefaultResults() {
   const box = $('results');
   box.replaceChildren();
+  const mine = mySongs().slice(0, 4);
+  if (mine.length) {
+    box.append(heading('My songs'));
+    for (const p of mine) box.append(mySongRow(p));
+  }
   const recent = store.get<Packed[]>('history', []).slice(0, 4);
   if (recent.length) {
     box.append(heading('Recent'));
@@ -508,6 +644,14 @@ async function runSearch() {
   const ctl = (searchCtl = new AbortController());
   const box = $('results');
   box.replaceChildren();
+  const words = nameKey(text).split(' ');
+  const mine = mySongs().filter((p) => words.every((w) => nameKey(p.title).includes(w)));
+  if (mine.length) {
+    const g = document.createElement('section');
+    g.className = 'group';
+    g.append(heading('My songs'), ...mine.map(mySongRow));
+    box.append(g);
+  }
   const groups = new Map<SourceId, HTMLElement>();
   for (const id of Object.keys(SOURCES) as SourceId[]) {
     if (!enabled.has(id)) continue;
@@ -552,11 +696,135 @@ function renderHistory() {
   }
 }
 
+// ---------------- my songs ----------------
+// Imports the user gave a name. Kept in this browser only. Names are unique, ignoring case and spacing.
+type Saved = Packed & { added: number };
+const nameKey = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+const mySongs = () => store.get<Saved[]>('mysongs', []);
+const nameTaken = (name: string, except?: string) =>
+  mySongs().some((p) => nameKey(p.title) === nameKey(name) && p.title !== except);
+const takenMsg = (name: string) => `“${name.trim().replace(/\s+/g, ' ')}” is already in My songs. Pick another name.`;
+
+function writeMySongs(list: Saved[]) {
+  const json = JSON.stringify(list);
+  // Recent is only a convenience, so shorten it to make room before giving up.
+  const history = store.get<Packed[]>('history', []);
+  for (let n = history.length; n >= 0; n--) {
+    try {
+      if (n < history.length) localStorage.setItem('pp:history', JSON.stringify(history.slice(0, n)));
+      localStorage.setItem('pp:mysongs', json);
+      return;
+    } catch {
+      /* still too big: drop another Recent entry */
+    }
+  }
+  throw new Error('Not enough browser storage left. Delete some songs in My songs and try again.');
+}
+
+/** Load an import, saving it to My songs first when a name was given. */
+function finishImport(song: Song) {
+  const input = $<HTMLInputElement>('import-name');
+  const name = input.value.trim().replace(/\s+/g, ' ');
+  if (name) {
+    if (nameTaken(name)) throw new Error(takenMsg(name));
+    song.title = name;
+    writeMySongs([{ ...pack(song), added: Date.now() }, ...mySongs()]);
+    input.value = '';
+    checkName();
+  }
+  loadSong(song);
+  if (name) setStatus(`Saved “${name}” to My songs`);
+}
+
+function checkName() {
+  const input = $<HTMLInputElement>('import-name');
+  const taken = !!input.value.trim() && nameTaken(input.value);
+  input.classList.toggle('bad', taken);
+  $('name-hint').textContent = taken ? takenMsg(input.value) : '';
+  $('name-hint').classList.toggle('err', taken);
+}
+$('import-name').addEventListener('input', checkName);
+
+function mySongRow(p: Saved) {
+  const row = resultRow({
+    id: `m:${p.title}`,
+    title: p.title,
+    subtitle: [p.format, `added ${new Date(p.added).toLocaleDateString()}`].filter(Boolean).join(' · '),
+    source: 'builtin',
+    load: async () => unpack(p),
+  });
+  const badge = row.querySelector('.badge')!;
+  badge.textContent = 'Mine';
+  badge.className = 'badge mine';
+  return row;
+}
+
+function renderMySongs() {
+  const box = $('mine');
+  box.replaceChildren();
+  const list = mySongs();
+  if (!list.length) {
+    box.append(Object.assign(document.createElement('p'), {
+      className: 'muted',
+      textContent: 'Nothing saved yet. In Import, type a name before loading a file, link or pasted notes to keep it here.',
+    }));
+    return;
+  }
+  for (const p of list) {
+    const row = mySongRow(p);
+    const act = (label: string, title: string, fn: () => void) => {
+      const b = Object.assign(document.createElement('button'), { className: 'ext', textContent: label, title });
+      b.setAttribute('aria-label', `${title} “${p.title}”`);
+      b.addEventListener('click', fn);
+      return b;
+    };
+    row.append(
+      act('✎', 'Rename', () => renameRow(row, p)),
+      act('🗑', 'Delete', () => {
+        if (!confirm(`Delete “${p.title}” from My songs?`)) return;
+        writeMySongs(mySongs().filter((s) => s.title !== p.title));
+        renderMySongs();
+      }),
+    );
+    box.append(row);
+  }
+}
+
+function renameRow(row: HTMLElement, p: Saved) {
+  const input = Object.assign(document.createElement('input'), { value: p.title, maxLength: 80, className: 'rename' });
+  input.setAttribute('aria-label', 'New name');
+  const save = () => {
+    const name = input.value.trim().replace(/\s+/g, ' ');
+    if (!name || name === p.title) return renderMySongs();
+    if (nameTaken(name, p.title)) return libMsg(takenMsg(name), true);
+    try {
+      writeMySongs(mySongs().map((s) => (s.title === p.title ? { ...s, title: name } : s)));
+    } catch (e) {
+      return libMsg((e as Error).message, true);
+    }
+    libMsg('');
+    renderMySongs();
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') save();
+    if (e.key === 'Escape') {
+      e.preventDefault(); // keep the dialog open
+      libMsg('');
+      renderMySongs();
+    }
+  });
+  const ok = Object.assign(document.createElement('button'), { className: 'chip primary', textContent: 'Save' });
+  ok.addEventListener('click', save);
+  row.replaceChildren(input, ok);
+  input.focus();
+  input.select();
+}
+
 // Import pane
 async function loadFile(f: File) {
   libMsg(`Reading ${f.name}…`);
   try {
-    loadSong(importBytes(await f.arrayBuffer(), f.name, 'File'));
+    finishImport(importBytes(await f.arrayBuffer(), f.name, 'File'));
   } catch (e) {
     if (!lib.open) openLibrary('import');
     libMsg(`Couldn't read ${f.name}: ${(e as Error).message}`, true);
@@ -572,7 +840,7 @@ $('url-go').addEventListener('click', async () => {
   if (!u) return;
   libMsg('Downloading…');
   try {
-    loadSong(await importUrl(u));
+    finishImport(await importUrl(u));
   } catch (e) {
     libMsg((e as Error).message, true);
   }
@@ -588,7 +856,7 @@ paste.addEventListener('input', () => {
 });
 $('paste-go').addEventListener('click', () => {
   try {
-    loadSong(importText(paste.value));
+    finishImport(importText(paste.value));
   } catch (e) {
     libMsg((e as Error).message, true);
   }

@@ -10,7 +10,7 @@ export interface PlayerHost {
   labelMode(): LabelMode;
   setHints(h: Map<number, number>): void;
   flash(midi: number, on: boolean): void;
-  ensureVisible(midis: number[]): void;
+  ensureVisible(midis: number[], strict: boolean): void; // strict: this chord must become playable
   onState(): void; // play/pause/time changed
 }
 
@@ -167,10 +167,13 @@ export class Player {
     this.updateHints();
   }
 
-  /** MIDI notes of the next `n` chords after the playhead. */
-  upcoming(n: number) {
-    const i = this.chordAt(this.pos);
-    return this.chords.slice(i, i + n).flatMap((c) => c.notes.map((x) => x.midi));
+  /** MIDI notes of the chords starting in the next `secs` of song time, from the current one. */
+  upcomingWithin(secs: number) {
+    const end = Math.max(this.pos, 0) + secs;
+    const out: number[] = [];
+    for (let i = this.chordAt(this.pos - 0.05); i < this.chords.length && this.chords[i].t <= end; i++)
+      for (const n of this.chords[i].notes) out.push(n.midi);
+    return out;
   }
 
   /** Practice: first chord at/after the playhead that still has unplayed notes. */
@@ -207,7 +210,7 @@ export class Player {
           if (this.wait < 0) {
             this.wait = i;
             this.pending = this.unplayed(c);
-            this.host.ensureVisible(c.notes.map((n) => n.midi));
+            this.host.ensureVisible(c.notes.map((n) => n.midi), true);
           }
         }
       }
@@ -263,11 +266,31 @@ export class Player {
     if (key !== this.lastHintKey) {
       this.lastHintKey = key;
       this.host.setHints(hints);
-      if (hints.size) this.host.ensureVisible([...hints.keys()]);
+      if (hints.size) this.host.ensureVisible([...hints.keys()], this.mode === 'practice');
     }
   }
 
   // ---------- lane rendering ----------
+  /** Draw a key letter. Punctuation (, . ; ' /) is tiny and sits off-centre in its line box, so it
+   *  is enlarged and centred by its real bounds. A thin dark halo keeps it legible over the playhead. */
+  private drawKey(g: CanvasRenderingContext2D, txt: string, x: number, y: number, size: number, stacked: boolean) {
+    const font = g.font;
+    let dy = 0;
+    if (/^[^a-z0-9]$/i.test(txt)) {
+      g.font = font.replace(/\d+px/, `${Math.round(size * (stacked ? 1.1 : 1.3))}px`).replace(/^\d+/, '800');
+      const m = g.measureText(txt);
+      dy = (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2; // glyph centre to y
+    }
+    g.save();
+    g.lineJoin = 'round';
+    g.lineWidth = 3;
+    g.strokeStyle = 'rgba(10,13,20,0.9)';
+    g.strokeText(txt, x, y + dy);
+    g.restore();
+    g.fillText(txt, x, y + dy);
+    g.font = font;
+  }
+
   private draw() {
     const cv = this.canvas;
     const dpr = window.devicePixelRatio || 1;
@@ -331,7 +354,8 @@ export class Player {
         g.font = `${reach ? 700 : 500} ${Math.round(size * scale * (txt.length > 2 ? 0.7 : 1))}px ui-monospace, SFMono-Regular, Menlo, monospace`;
         g.fillStyle = hit ? ok : past ? dim : isWait && this.pending.has(n.midi) ? accent : reach ? TRACK_COLORS[n.track % 4] : dim;
         if (!reach && !past) g.globalAlpha = 0.75;
-        g.fillText(txt, x, y);
+        if (showKey) this.drawKey(g, txt, x, y, Math.round(size * scale), sorted.length > 1);
+        else g.fillText(txt, x, y);
         if (mode === 'both' && showKey) {
           // Small note name tucked to the right of the key letter.
           const fs = Math.round(size * scale * 0.42);

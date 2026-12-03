@@ -61,6 +61,16 @@ kbd {
 .tool.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
 .tool.on:not(.primary) { border-color: var(--accent); color: var(--accent); }
 .tool.vol input { width: 90px; accent-color: var(--accent); }
+.tool.inst #inst-name { max-width: 140px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tool.inst.loading { border-color: var(--accent); color: var(--accent); }
+/* Spinner in place of the icon while samples download (phones only show the icon). */
+.tool.inst.loading .ic, .inst-opt.loading::after {
+  font-size: 0; width: 12px; height: 12px; min-width: 0; border-radius: 50%; opacity: 1;
+  border: 2px solid currentColor; border-right-color: transparent; animation: spin 0.7s linear infinite;
+}
+.inst-opt.loading { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.inst-opt.loading::after { content: ''; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
 .status { font-size: 12px; color: var(--muted); width: 100%; text-align: right; }
 .status:empty { display: none; }
 
@@ -114,6 +124,17 @@ kbd {
   border-top: 3px solid #b91c1c; background: #111;
   padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
+/* Drag handle on the red line above the keys (desktop). */
+.key-resize {
+  position: absolute; left: 0; right: 0; top: -9px; height: 14px; z-index: 2; cursor: ns-resize; touch-action: none;
+}
+.key-resize::after {
+  content: ''; position: absolute; left: 50%; top: 4px; width: 56px; height: 6px; margin-left: -28px;
+  border-radius: 3px; background: #b91c1c; opacity: 0; transition: opacity 0.15s;
+}
+.key-resize:hover::after, .key-resize:focus-visible::after, body.resizing .key-resize::after { opacity: 1; }
+.key-resize:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
+body.resizing { cursor: ns-resize; user-select: none; -webkit-user-select: none; }
 .oct {
   flex: none; width: 34px; border: 0; background: #1a1d25; color: var(--muted); font-size: 14px;
   touch-action: manipulation;
@@ -209,6 +230,8 @@ kbd {
 .src-archive.badge, .chip.src-archive.on { color: #a78bfa; border-color: #a78bfa66; }
 .ext { display: grid; place-items: center; width: 36px; color: var(--muted); text-decoration: none; }
 .ext:hover { color: var(--accent); }
+button.ext { background: none; border: 0; font-size: 14px; cursor: pointer; }
+.ext[title='Delete']:hover { color: var(--err); }
 .drop {
   display: grid; gap: 4px; place-items: center; text-align: center; padding: 22px 12px;
   border: 2px dashed var(--line); border-radius: 12px; cursor: pointer; margin-bottom: 12px;
@@ -224,6 +247,28 @@ kbd {
 }
 .field textarea { resize: vertical; }
 #detected { font-size: 12px; }
+.field .hint { font-size: 12px; }
+.field .hint:empty { display: none; }
+.field .hint.err { color: var(--err); }
+#import-name { font: 14px inherit; font-family: inherit; }
+#import-name.bad { border-color: var(--err); }
+.badge.mine { color: #f472b6; border-color: #f472b666; }
+.result .rename {
+  flex: 1; min-width: 0; margin: 4px 8px 4px 4px; border-radius: 10px; border: 1px solid var(--accent);
+  background: var(--bg); color: var(--fg); padding: 7px 10px; font: inherit;
+}
+.result:has(.rename) { align-items: center; }
+.picker { width: min(560px, calc(100vw - 32px)); }
+.inst-list h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 12px 0 6px; }
+.inst-list h3:first-child { margin-top: 2px; }
+.inst-list .muted { font-size: 13px; color: var(--muted); }
+.inst-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.inst-opt {
+  text-align: left; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--fg); font-size: 14px;
+}
+.inst-opt:hover, .inst-opt:focus-visible { border-color: var(--accent); }
+.inst-opt.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .lib-msg { margin: 0; padding: 8px 14px 12px; font-size: 13px; color: var(--muted); min-height: 1em; }
 .lib-msg:empty { display: none; }
 .lib-msg.err { color: var(--err); }
@@ -249,6 +294,7 @@ kbd {
   .key .kb { font-size: 11px; padding: 1px 3px; }
   .key .nn { font-size: 9px; }
   .key.white { padding-bottom: 10px; }
+  .picker .inst-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
   .library { width: 100vw; max-width: 100vw; max-height: 92dvh; margin: auto 0 0; border-radius: 16px 16px 0 0; }
 }
 /* Phone in landscape: give the height to the lane and keys, not the chrome. */
