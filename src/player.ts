@@ -268,25 +268,22 @@ export class Player {
   }
 
   // ---------- lane rendering ----------
-  /** Draw a key letter on a keycap chip. Punctuation (, . ; ' /) is tiny and sits off-centre in its
-   *  line box, so the playhead hid it: centre it by its real bounds and give every key a chip. */
-  private drawKey(g: CanvasRenderingContext2D, txt: string, x: number, y: number, size: number, alpha: number, stacked: boolean) {
-    const punct = /^[^a-z0-9]$/i.test(txt);
-    const font = g.font, fill = g.fillStyle, ga = g.globalAlpha;
-    const s = size * 0.95; // row pitch is 1.15*size: leave a gap so stacked chords don't merge
-    g.globalAlpha = ga * alpha * (stacked ? 0.1 : 0.18);
-    g.fillStyle = '#ffffff';
-    g.beginPath();
-    g.roundRect(x - s / 2, y - s / 2, s, s, s * 0.22);
-    g.fill();
-    g.globalAlpha = ga;
-    g.fillStyle = fill;
+  /** Draw a key letter. Punctuation (, . ; ' /) is tiny and sits off-centre in its line box, so it
+   *  is enlarged and centred by its real bounds. A thin dark halo keeps it legible over the playhead. */
+  private drawKey(g: CanvasRenderingContext2D, txt: string, x: number, y: number, size: number, stacked: boolean) {
+    const font = g.font;
     let dy = 0;
-    if (punct) {
-      g.font = font.replace(/\d+px/, `${Math.round(size * (stacked ? 1.05 : 1.2))}px`).replace(/^\d+/, '800');
+    if (/^[^a-z0-9]$/i.test(txt)) {
+      g.font = font.replace(/\d+px/, `${Math.round(size * (stacked ? 1.1 : 1.3))}px`).replace(/^\d+/, '800');
       const m = g.measureText(txt);
       dy = (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2; // glyph centre to y
     }
+    g.save();
+    g.lineJoin = 'round';
+    g.lineWidth = 3;
+    g.strokeStyle = 'rgba(10,13,20,0.9)';
+    g.strokeText(txt, x, y + dy);
+    g.restore();
     g.fillText(txt, x, y + dy);
     g.font = font;
   }
@@ -354,7 +351,7 @@ export class Player {
         g.font = `${reach ? 700 : 500} ${Math.round(size * scale * (txt.length > 2 ? 0.7 : 1))}px ui-monospace, SFMono-Regular, Menlo, monospace`;
         g.fillStyle = hit ? ok : past ? dim : isWait && this.pending.has(n.midi) ? accent : reach ? TRACK_COLORS[n.track % 4] : dim;
         if (!reach && !past) g.globalAlpha = 0.75;
-        if (showKey) this.drawKey(g, txt, x, y, Math.round(size * scale), past ? 0.5 : 1, sorted.length > 1);
+        if (showKey) this.drawKey(g, txt, x, y, Math.round(size * scale), sorted.length > 1);
         else g.fillText(txt, x, y);
         if (mode === 'both' && showKey) {
           // Small note name tucked to the right of the key letter.
@@ -362,7 +359,7 @@ export class Player {
           g.font = `600 ${fs}px system-ui, sans-serif`;
           g.textAlign = 'left';
           g.globalAlpha = 0.65;
-          g.fillText(noteName(n.midi), x + size * scale * 0.56, y + size * scale * 0.24);
+          g.fillText(noteName(n.midi), x + size * scale * 0.38, y + size * scale * 0.24);
           g.textAlign = 'center';
         }
         g.globalAlpha = 1;
