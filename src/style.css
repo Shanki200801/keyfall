@@ -323,3 +323,7 @@ button.ext { background: none; border: 0; font-size: 14px; cursor: pointer; }
   .key .kb { font-size: 11px; padding: 1px 3px; }
   .key.white { padding-bottom: 8px; }
 }
+
+.tool.rec { border-color: #ef4444; color: #ef4444; }
+.tool.rec .ic { animation: recpulse 1s ease-in-out infinite; }
+@keyframes recpulse { 50% { opacity: 0.25; } }
