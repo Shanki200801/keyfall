@@ -39,6 +39,9 @@ export class Player {
   pxPerSec = 150;
   leadIn = 2.5; // real seconds of scroll-in before the first note
   metro = false;
+  fx: 'off' | 'glow' | 'ripple' | 'burst' = 'off'; // effect where notes land on the playhead
+  private fired = new WeakSet<object>();
+  private sparks: { x: number; y: number; t0: number; color: string }[] = [];
   handColors = false; // colour by left/right hand instead of by part
   countIn = 0; // bars of clicks before the song (0 = silent lead-in)
   loop?: { a: number; b: number };
@@ -154,6 +157,7 @@ export class Player {
     this.pending.clear();
     for (const m of this.flashed.keys()) this.host.flash(m, false);
     this.flashed.clear();
+    this.fired = new WeakSet();
     this.resetBeat();
   }
 
@@ -404,6 +408,39 @@ export class Player {
     g.font = font;
   }
 
+  /** Short effects where notes land; each lives ~0.5 s and the list is capped. */
+  private drawSparks(g: CanvasRenderingContext2D, size: number) {
+    const now = performance.now();
+    this.sparks = this.sparks.filter((s) => now - s.t0 < 500);
+    g.save();
+    for (const s of this.sparks) {
+      const a = (now - s.t0) / 500; // 0 -> 1
+      g.globalAlpha = (1 - a) * 0.8;
+      g.fillStyle = g.strokeStyle = s.color;
+      if (this.fx === 'glow') {
+        g.beginPath();
+        g.arc(s.x, s.y, size * (0.6 + a * 1.2), 0, 6.283);
+        g.globalAlpha = (1 - a) * 0.3;
+        g.fill();
+      } else if (this.fx === 'ripple') {
+        g.lineWidth = 2;
+        g.beginPath();
+        g.arc(s.x, s.y, size * (0.4 + a * 1.8), 0, 6.283);
+        g.stroke();
+      } else {
+        g.lineWidth = 2;
+        g.beginPath();
+        for (let i = 0; i < 8; i++) {
+          const ang = i * 0.7854, r0 = size * (0.5 + a), r1 = r0 + size * 0.5 * (1 - a);
+          g.moveTo(s.x + Math.cos(ang) * r0, s.y + Math.sin(ang) * r0);
+          g.lineTo(s.x + Math.cos(ang) * r1, s.y + Math.sin(ang) * r1);
+        }
+        g.stroke();
+      }
+    }
+    g.restore();
+  }
+
   private draw() {
     const cv = this.canvas;
     const dpr = window.devicePixelRatio || 1;
@@ -415,7 +452,7 @@ export class Player {
     const g = this.ctx;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
-    if (!this.song) return;
+    if (!this.song || h < 20) return; // hidden (focus mode) or no song
     if (!this.colors || this.frame++ % 120 === 0) {
       const css = getComputedStyle(document.documentElement); // cached: this is slow per frame
       this.colors = {
@@ -484,6 +521,10 @@ export class Player {
         const txt = showKey ? key! : noteName(n.midi, mode !== 'cde' || !reach);
         const hit = this.hits.has(this.noteIndex.get(n)!);
         const past = c.t < this.pos - 0.05;
+        if (this.fx !== 'off' && !this.fired.has(n) && (this.mode === 'demo' ? this.playing && c.t <= this.pos && this.pos - c.t < 0.3 : hit)) {
+          this.fired.add(n);
+          if (this.sparks.length < 60) this.sparks.push({ x: headX, y, t0: performance.now(), color: hit ? ok : TRACK_COLORS[this.colorIdx(n) % 4] });
+        }
         g.font = `${reach ? 700 : 500} ${Math.round(size * scale * (txt.length > 2 ? 0.7 : 1))}px ui-monospace, SFMono-Regular, Menlo, monospace`;
         g.fillStyle = hit ? ok : past ? dim : isWait && this.pending.has(n.midi) ? accent : reach ? TRACK_COLORS[this.colorIdx(n) % 4] : dim;
         if (!reach && !past) g.globalAlpha = 0.75;
@@ -502,5 +543,6 @@ export class Player {
         y += lineH * scale;
       }
     }
+    if (this.sparks.length) this.drawSparks(g, size);
   }
 }
