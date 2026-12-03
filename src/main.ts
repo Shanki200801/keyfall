@@ -5,7 +5,8 @@ import { KeyMap, KEY_SPAN } from './keymap';
 import { Piano, type LabelMode } from './piano';
 import { Recorder, songToMidi } from './recorder';
 import { Player, type Mode } from './player';
-import { noteName, type Song } from './song';
+import { assignHands, noteName, setNameStyle, transposeSong, type NameStyle, type Song } from './song';
+import { chordName } from './chords';
 import { importBytes, importText, importUrl } from './importers/detect';
 import { builtinList, searchAll, SOURCES, type SearchResult, type SourceId } from './sources';
 
@@ -171,6 +172,17 @@ function ensureVisible(midis: number[], strict = false) {
   layout();
 }
 
+// ---------------- chord name ----------------
+let hintChord = '';
+function showChord() {
+  const el = $('chord');
+  const live = chordName([...held]);
+  const text = live || (held.size ? '' : hintChord);
+  el.textContent = text;
+  el.hidden = !text;
+  el.classList.toggle('dim', !live);
+}
+
 // ---------------- playing notes ----------------
 function press(midi: number, vel = 0.8) {
   if (midi < 21 || midi > 108) return;
@@ -179,12 +191,14 @@ function press(midi: number, vel = 0.8) {
   recorder.noteOn(midi, vel);
   piano.setDown(midi, true);
   player.press(midi);
+  showChord();
 }
 function release(midi: number) {
   held.delete(midi);
   audio.noteOff(midi);
   recorder.noteOff(midi);
   piano.setDown(midi, false);
+  showChord();
 }
 piano.onPress = (m) => press(m);
 piano.onRelease = release;
@@ -194,7 +208,11 @@ const player = new Player($<HTMLCanvasElement>('lane'), {
   label: (m) => keymap.labelForMidi(m),
   inRange: reachable,
   labelMode: () => labelMode,
-  setHints: (h) => piano.setHints(h),
+  setHints: (h) => {
+    piano.setHints(h);
+    hintChord = chordName([...h.keys()]);
+    showChord();
+  },
   flash: (m, on) => piano.setDown(m, on || held.has(m)),
   ensureVisible,
   onState: updateBar,
@@ -483,6 +501,8 @@ function loadSong(song: Song) {
   if (recorder.recording) toggleRecord(false);
   audio.stopAll();
   fitPartsToScreen(song);
+  assignHands(song);
+  setTranspose(0, song);
   song.grid = store.get<Song['grid'] | null>(gridKey(song), null) ?? song.grid; // tapped tempo wins
   player.load(song);
   $('song-title').textContent = song.title;
@@ -503,7 +523,7 @@ const gridKey = (s: Song) => `grid:${s.title}|${s.source}`;
 type Packed = { title: string; artist?: string; source: string; format?: string; tracks: Song['tracks']; n: number[][]; d: number; g?: Song['grid'] };
 const pack = (s: Song): Packed => ({
   title: s.title, artist: s.artist, source: s.source, format: s.format, tracks: s.tracks, d: s.duration, g: s.grid,
-  n: s.notes.map((n) => [+n.t.toFixed(3), +n.dur.toFixed(3), n.midi, +n.vel.toFixed(2), n.track]),
+  n: s.notes.map((n) => [+n.t.toFixed(3), +n.dur.toFixed(3), n.m0 ?? n.midi, +n.vel.toFixed(2), n.track]),
 });
 const unpack = (p: Packed): Song => ({
   title: p.title, artist: p.artist, source: p.source, format: p.format, tracks: p.tracks, duration: p.d, grid: p.g,
@@ -1003,3 +1023,38 @@ countIn.addEventListener('change', () => {
 
 // Test hook for browser checks. Stripped from production builds.
 if (import.meta.env.DEV) (window as any).__kf = { player, audio, keymap };
+
+// ---------------- notation settings ----------------
+const names = $<HTMLSelectElement>('set-names');
+function applyNames(v: NameStyle) {
+  setNameStyle(v);
+  store.set('names', v);
+  layout();
+  player.refreshHints();
+}
+names.value = store.get<NameStyle>('names', 'english');
+setNameStyle(names.value as NameStyle);
+names.addEventListener('change', () => applyNames(names.value as NameStyle));
+
+const hands = $<HTMLInputElement>('set-hands');
+hands.checked = player.handColors = store.get('hands', false);
+hands.addEventListener('change', () => {
+  player.handColors = hands.checked;
+  store.set('hands', hands.checked);
+  player.refreshHints();
+});
+
+let semis = 0;
+function setTranspose(n: number, song = player.song) {
+  semis = Math.max(-24, Math.min(24, n));
+  $('tr-val').textContent = semis > 0 ? `+${semis}` : String(semis);
+  if (!song) return;
+  transposeSong(song, semis);
+  if (song === player.song) {
+    player.refreshChords();
+    const first = player.chords[player.chords.findIndex((c) => c.t >= player.pos - 1e-6)];
+    if (first) ensureVisible(first.notes.map((n) => n.midi));
+  }
+}
+$('tr-down').addEventListener('click', () => setTranspose(semis - 1));
+$('tr-up').addEventListener('click', () => setTranspose(semis + 1));

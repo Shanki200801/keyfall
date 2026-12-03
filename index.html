@@ -72,6 +72,7 @@
     </main>
 
     <div class="keyboard-wrap">
+      <div id="chord" class="chord" hidden></div>
       <div id="key-resize" class="key-resize" role="separator" aria-orientation="horizontal" aria-label="Keyboard height" tabindex="0"
         title="Drag to resize the keyboard · ↑ ↓ when focused · double-click to reset"></div>
       <button id="oct-down" class="oct" aria-label="Octave down" title="Octave down (←)">◀</button>
@@ -95,6 +96,22 @@
             <option value="0">Off</option><option value="1">1 bar</option><option value="2">2 bars</option><option value="4">4 bars</option>
           </select>
         </label>
+        <label class="set-row">Note names
+          <select id="set-names" aria-label="Note names">
+            <option value="english">C D E (English)</option><option value="german">C D E H (German)</option>
+            <option value="solfege">Do Re Mi (Solfège)</option><option value="sargam">Sa Re Ga (Sargam)</option>
+          </select>
+        </label>
+        <label class="set-row">Colour by hand
+          <input id="set-hands" type="checkbox" role="switch" aria-label="Colour notes by left and right hand" />
+        </label>
+        <div class="set-row">Transpose
+          <span class="stepper">
+            <button id="tr-down" class="chip" aria-label="Down a semitone">−</button>
+            <output id="tr-val">0</output>
+            <button id="tr-up" class="chip" aria-label="Up a semitone">+</button>
+          </span>
+        </div>
       </div>
     </dialog>
 
