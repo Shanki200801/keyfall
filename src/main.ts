@@ -198,6 +198,8 @@ const player = new Player($<HTMLCanvasElement>('lane'), {
   flash: (m, on) => piano.setDown(m, on || held.has(m)),
   ensureVisible,
   onState: updateBar,
+  click: (a) => audio.click(a),
+  onGrid: (s) => store.set(gridKey(s), s.grid),
 });
 
 // Unlock audio on the first gesture (required by iOS/Chrome autoplay rules).
@@ -211,7 +213,22 @@ const typing = (t: EventTarget | null) =>
 const codeHeld = new Map<string, number>();
 
 window.addEventListener('keydown', (e) => {
-  if ($<HTMLDialogElement>('library').open || picker.open || typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+  if ($<HTMLDialogElement>('library').open || picker.open || settings.open || typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.shiftKey && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
+    e.preventDefault();
+    player.step(e.code === 'ArrowLeft' ? -1 : 1);
+    return;
+  }
+  if (e.code === 'BracketLeft' || e.code === 'BracketRight' || e.code === 'Backslash' || (e.code === 'Enter' && e.target === document.body)) {
+    e.preventDefault();
+    if (e.repeat || !player.song) return;
+    const lp = player.loop, p = Math.max(0, player.pos);
+    if (e.code === 'BracketLeft') player.setLoop(p, lp && lp.b > p ? lp.b : player.duration);
+    else if (e.code === 'BracketRight') player.setLoop(lp && lp.a < p ? lp.a : 0, p);
+    else if (e.code === 'Backslash') player.setLoop(0, 0);
+    else player.tap();
+    return;
+  }
   if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
     e.preventDefault();
     if (!e.repeat) shiftOctave(e.code === 'ArrowLeft' ? -1 : 1);
@@ -376,7 +393,7 @@ const fmt = (t: number) => {
 let lastBar = '';
 function updateBar() {
   const s = player.song;
-  const key = `${s?.title}|${player.playing}|${player.mode}|${Math.floor(player.pos * 4)}|${player.hits.size}`;
+  const key = `${s?.title}|${player.playing}|${player.mode}|${Math.floor(player.pos * 4)}|${player.hits.size}|${player.loop?.a}|${player.loop?.b}|${Math.round(player.grid.bpm)}|${player.metro}`;
   if (key === lastBar) return;
   lastBar = key;
   $('bar').hidden = !s;
@@ -390,6 +407,10 @@ function updateBar() {
   seek.max = String(player.duration);
   if (document.activeElement !== seek) seek.value = String(player.pos);
   document.querySelectorAll<HTMLElement>('#modes button').forEach((b) => b.classList.toggle('on', b.dataset.mode === player.mode));
+  $('btn-loop').textContent = player.loop ? 'Loop ✕' : 'Loop';
+  $('btn-loop').classList.toggle('on', !!player.loop);
+  $('btn-metro').classList.toggle('on', player.metro);
+  $('btn-tap').textContent = `Tap ♩${Math.round(player.grid.bpm)}`;
   const sc = player.score;
   $('score').textContent = player.mode === 'demo' || !sc.total ? '' : `${sc.hit}/${sc.total}`;
 }
@@ -462,6 +483,7 @@ function loadSong(song: Song) {
   if (recorder.recording) toggleRecord(false);
   audio.stopAll();
   fitPartsToScreen(song);
+  song.grid = store.get<Song['grid'] | null>(gridKey(song), null) ?? song.grid; // tapped tempo wins
   player.load(song);
   $('song-title').textContent = song.title;
   $('song-sub').textContent = [song.artist, song.source, song.format].filter(Boolean).join(' · ');
@@ -475,14 +497,16 @@ function loadSong(song: Song) {
   closeLibrary();
 }
 
+const gridKey = (s: Song) => `grid:${s.title}|${s.source}`;
+
 // ---------------- history ----------------
-type Packed = { title: string; artist?: string; source: string; format?: string; tracks: Song['tracks']; n: number[][]; d: number };
+type Packed = { title: string; artist?: string; source: string; format?: string; tracks: Song['tracks']; n: number[][]; d: number; g?: Song['grid'] };
 const pack = (s: Song): Packed => ({
-  title: s.title, artist: s.artist, source: s.source, format: s.format, tracks: s.tracks, d: s.duration,
+  title: s.title, artist: s.artist, source: s.source, format: s.format, tracks: s.tracks, d: s.duration, g: s.grid,
   n: s.notes.map((n) => [+n.t.toFixed(3), +n.dur.toFixed(3), n.midi, +n.vel.toFixed(2), n.track]),
 });
 const unpack = (p: Packed): Song => ({
-  title: p.title, artist: p.artist, source: p.source, format: p.format, tracks: p.tracks, duration: p.d,
+  title: p.title, artist: p.artist, source: p.source, format: p.format, tracks: p.tracks, duration: p.d, grid: p.g,
   notes: p.n.map(([t, dur, midi, vel, track]) => ({ t, dur, midi, vel, track })),
 });
 function addHistory(song: Song) {
@@ -944,3 +968,38 @@ $('btn-export').addEventListener('click', () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
+
+// ---------------- practice timing ----------------
+$('btn-prev').addEventListener('click', () => player.step(-1));
+$('btn-next').addEventListener('click', () => player.step(1));
+$('btn-loop').addEventListener('click', () => {
+  if (player.loop) player.setLoop(0, 0);
+  else setStatus('Drag across the lane to loop that stretch. [ and ] set the ends at the playhead.');
+});
+$('btn-tap').addEventListener('click', () => {
+  if (!player.playing) setStatus('Play the song, then tap along with the beat.');
+  else player.tap();
+});
+player.metro = store.get('metro', false);
+$('btn-metro').addEventListener('click', () => {
+  player.metro = !player.metro;
+  store.set('metro', player.metro);
+  lastBar = '';
+  updateBar();
+});
+
+// ---------------- settings ----------------
+const settings = $<HTMLDialogElement>('settings');
+$('btn-settings').addEventListener('click', () => settings.showModal());
+$('settings-close').addEventListener('click', () => settings.close());
+settings.addEventListener('click', (e) => e.target === settings && settings.close());
+const countIn = $<HTMLSelectElement>('set-countin');
+player.countIn = store.get('countin', 0);
+countIn.value = String(player.countIn);
+countIn.addEventListener('change', () => {
+  player.countIn = Number(countIn.value);
+  store.set('countin', player.countIn);
+});
+
+// Test hook for browser checks. Stripped from production builds.
+if (import.meta.env.DEV) (window as any).__kf = { player, audio, keymap };

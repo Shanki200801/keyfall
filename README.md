@@ -25,6 +25,9 @@ npm run build    # static site in dist/ (base path /keyfall/)
 - **Keyboard height** (desktop): drag the red line above the keys to make the keyboard taller or shorter. You can also click the line and use `↑` `↓` (`Shift` for bigger steps), or `Home`/`End` for the largest and smallest sizes. Double-click or press `Enter` to reset. The − / + buttons change how many keys fit across.
 - **Sustain** lets notes ring after you release the key.
 - **Record** captures what you play (keys, mouse, touch or MIDI). Stop to replay it in Demo mode; it is kept in Songs > History. **⬇ .mid** exports the loaded song as a MIDI file.
+- **Loop**: drag across the lane (snaps to the beat), or press `[` and `]` at the playhead; `\` clears.
+- **« »** or `Shift`+`←` `→` step one chord at a time and sound it.
+- **Metronome**, optional **count-in** (Settings, 1/2/4 bars) and **Tap** (tap along or press `Enter`, saved per song). Tempo comes from the MIDI file when it has one, otherwise 100 bpm until you tap.
 - Connected MIDI keyboards work automatically (Web MIDI: Chrome and Edge).
 
 ## Songs

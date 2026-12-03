@@ -13,6 +13,13 @@ export interface TrackInfo {
   enabled: boolean;
 }
 
+/** Beat grid: beat k is at origin + k * 60/bpm (song seconds); `beats` per bar. */
+export interface Grid {
+  origin: number;
+  bpm: number;
+  beats: number;
+}
+
 export interface Song {
   title: string;
   artist?: string;
@@ -21,6 +28,7 @@ export interface Song {
   notes: Note[];
   tracks: TrackInfo[];
   duration: number;
+  grid?: Grid; // from the file's tempo, or tapped in; default 100 bpm in 4
 }
 
 export interface Chord {
@@ -49,7 +57,9 @@ export function finalizeSong(
   for (const tr of tracks) tr.noteCount = 0;
   for (const n of notes) if (tracks[n.track]) tracks[n.track].noteCount++;
   const duration = Math.max(...notes.map((n) => n.t + n.dur));
-  return { ...partial, notes, tracks, duration };
+  // The grid is rebased with the notes so clicks stay on the beat.
+  const grid = partial.grid && { ...partial.grid, origin: partial.grid.origin - t0 };
+  return { ...partial, notes, tracks, duration, grid };
 }
 
 /** Group notes of enabled tracks into chords (onsets within `eps` seconds). */

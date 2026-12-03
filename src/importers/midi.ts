@@ -21,5 +21,8 @@ export function parseMidi(data: ArrayBuffer | Uint8Array, title: string, source:
     const top = counts.map((c, i) => [c, i]).sort((a, b) => b[0] - a[0]).slice(0, 2).map((x) => x[1]);
     tracks.forEach((t, i) => (t.enabled = top.includes(i)));
   }
-  return finalizeSong({ title: midi.name?.trim() || title, source, notes, tracks });
+  const bpm = midi.header.tempos[0]?.bpm;
+  const beats = midi.header.timeSignatures[0]?.timeSignature[0];
+  const grid = bpm ? { origin: 0, bpm, beats: beats && beats > 0 ? beats : 4 } : undefined;
+  return finalizeSong({ title: midi.name?.trim() || title, source, notes, tracks, grid });
 }
