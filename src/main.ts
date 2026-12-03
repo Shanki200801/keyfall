@@ -409,7 +409,7 @@ function updateBar() {
   document.querySelectorAll<HTMLElement>('#modes button').forEach((b) => b.classList.toggle('on', b.dataset.mode === player.mode));
   $('btn-loop').textContent = player.loop ? 'Loop ✕' : 'Loop';
   $('btn-loop').classList.toggle('on', !!player.loop);
-  $('btn-metro').classList.toggle('on', player.metro);
+  $("btn-metro").classList.toggle('on', player.metro);
   $('btn-tap').textContent = `Tap ♩${Math.round(player.grid.bpm)}`;
   const sc = player.score;
   $('score').textContent = player.mode === 'demo' || !sc.total ? '' : `${sc.hit}/${sc.total}`;

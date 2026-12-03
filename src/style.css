@@ -284,10 +284,14 @@ button.ext { background: none; border: 0; font-size: 14px; cursor: pointer; }
   .tool { padding: 0 10px; height: 34px; }
   .tool span:not(.ic) { display: none; }
   .tool.primary span { display: inline; }
-  .tool.vol input { width: 70px; }
+  .tool.vol, #btn-fs { display: none; } /* phones: hardware volume; installed app is already full screen */
+  .brand { display: none; }
+  .tool { padding: 0 8px; }
+  .top { gap: 6px; }
+  .lbl { display: none; }
   .bar { padding: 6px 12px; }
   .seg button { padding: 6px 8px; font-size: 12px; }
-  .song-title { order: 10; flex-basis: 100%; }
+  .song-title { display: none; } /* the title is in the Songs list; saves a row */
   .bar-right { margin-left: 0; }
   .tempo input { width: 70px; }
   .oct { width: 28px; }

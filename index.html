@@ -42,7 +42,7 @@
         <div class="song-title"><b id="song-title"></b><small id="song-sub"></small></div>
         <div class="bar-right">
           <label class="tempo" title="Tempo">⏱ <input id="tempo" type="range" min="0.25" max="1.5" step="0.05" value="1" aria-label="Tempo" /><span id="tempo-val">100%</span></label>
-          <button id="btn-export" class="chip" title="Download as a MIDI file">⬇ .mid</button>
+          <button id="btn-export" class="chip" title="Download as a MIDI file" aria-label="Download MIDI"><span class="ic">⬇</span><span class="lbl"> .mid</span></button>
           <button id="btn-parts" class="chip" title="Choose which parts you play">Parts</button>
           <span id="score" class="score"></span>
         </div>
@@ -56,7 +56,7 @@
         <button id="btn-prev" class="chip" title="Previous chord (Shift+←)" aria-label="Previous chord">«</button>
         <button id="btn-next" class="chip" title="Next chord (Shift+→)" aria-label="Next chord">»</button>
         <button id="btn-loop" class="chip" title="Loop: drag across the lane, or [ and ] at the playhead. \\ clears.">Loop</button>
-        <button id="btn-metro" class="chip" title="Metronome">♩ Metronome</button>
+        <button id="btn-metro" class="chip" title="Metronome">♩ Metro</button>
         <button id="btn-tap" class="chip" title="Tap tempo: tap along with the beat while it plays (Enter)">Tap</button>
       </div>
       <div id="parts" class="parts" hidden></div>
