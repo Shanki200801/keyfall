@@ -1,4 +1,4 @@
-import { noteName, toChords, type Chord, type Song } from './song';
+import { noteName, toChords, type Chord, type Grid, type Song } from './song';
 import type { LabelMode } from './piano';
 
 export type Mode = 'demo' | 'along' | 'practice';
@@ -12,6 +12,8 @@ export interface PlayerHost {
   flash(midi: number, on: boolean): void;
   ensureVisible(midis: number[], strict: boolean): void; // strict: this chord must become playable
   onState(): void; // play/pause/time changed
+  click(accent: boolean): void; // metronome tick
+  onGrid(song: Song): void; // beat grid changed by tapping
 }
 
 const TRACK_COLORS = ['#2dd4bf', '#f59e0b', '#a78bfa', '#f472b6'];
@@ -35,12 +37,35 @@ export class Player {
   private flashed = new Map<number, number>(); // midi -> until pos
   pxPerSec = 150;
   leadIn = 2.5; // real seconds of scroll-in before the first note
+  metro = false;
+  countIn = 0; // bars of clicks before the song (0 = silent lead-in)
+  loop?: { a: number; b: number };
+  private colors?: { dim: string; accent: string; ok: string };
+  private frame = 0;
+  private beat = 0; // index of the next metronome click
+  private taps: number[] = [];
+  private view = { px: 150, headX: 0 }; // lane geometry from the last draw, for pointer input
 
   private host: PlayerHost;
   constructor(canvas: HTMLCanvasElement, host: PlayerHost) {
     this.host = host;
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
+    // Drag across the lane to loop that stretch.
+    let from: number | undefined, x0 = 0;
+    canvas.style.touchAction = 'none';
+    canvas.addEventListener('pointerdown', (e) => {
+      if (!this.song) return;
+      from = this.timeAtX(e.offsetX);
+      x0 = e.offsetX;
+      canvas.setPointerCapture(e.pointerId);
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (from !== undefined && Math.abs(e.offsetX - x0) > 8) this.setLoop(from, this.timeAtX(e.offsetX));
+    });
+    const end = () => (from = undefined);
+    canvas.addEventListener('pointerup', end);
+    canvas.addEventListener('pointercancel', end);
     const loop = (ts: number) => {
       this.tick(ts);
       requestAnimationFrame(loop);
@@ -99,10 +124,25 @@ export class Player {
 
   /** Starting from the top: back the playhead up so the first notes scroll in. */
   private prime() {
-    if (this.pos <= 0.001 && this.hits.size === 0) this.pos = -this.leadIn * this.rate;
+    if (this.pos > 0.001 || this.hits.size) return;
+    if (this.countIn > 0) {
+      // Count-in: whole bars of clicks on the grid, ending just before the first beat at or after 0.
+      const { origin, beats } = this.grid;
+      const k0 = Math.ceil((0 - origin) / this.spb - 1e-6);
+      this.pos = origin + (k0 - this.countIn * beats) * this.spb;
+    } else this.pos = -this.leadIn * this.rate;
+    this.resetBeat();
   }
 
   seek(t: number) {
+    this.jump(t);
+    if (this.playing) this.prime();
+    this.updateHints();
+    this.host.onState();
+  }
+
+  /** Move the playhead without the lead-in (used by seek and loop wrap). */
+  private jump(t: number) {
     this.pos = Math.max(0, Math.min(t, this.duration));
     this.hits.clear();
     const notes = this.song?.notes ?? [];
@@ -112,9 +152,59 @@ export class Player {
     this.pending.clear();
     for (const m of this.flashed.keys()) this.host.flash(m, false);
     this.flashed.clear();
-    if (this.playing) this.prime();
-    this.updateHints();
+    this.resetBeat();
+  }
+
+  // ---------- beat grid, metronome, tap tempo ----------
+  get grid(): Grid {
+    return this.song?.grid ?? { origin: 0, bpm: 100, beats: 4 };
+  }
+  private get spb() {
+    return 60 / this.grid.bpm;
+  }
+  private resetBeat() {
+    this.beat = Math.ceil((this.pos - this.grid.origin) / this.spb - 1e-6);
+  }
+
+  /** Tap along with the beat while the song plays; sets tempo and where the beats fall. */
+  tap() {
+    if (!this.song || !this.playing) return;
+    const now = performance.now();
+    if (this.taps.length && now - this.taps[this.taps.length - 1] > 2000) this.taps = [];
+    this.taps.push(now);
+    this.taps = this.taps.slice(-8);
+    if (this.taps.length < 3) return; // two intervals before trusting it
+    const realSpb = (this.taps[this.taps.length - 1] - this.taps[0]) / 1000 / (this.taps.length - 1);
+    const bpm = Math.max(20, Math.min(300, 60 / (realSpb * this.rate)));
+    this.song.grid = { origin: this.pos, bpm, beats: this.grid.beats };
+    this.resetBeat();
+    this.host.onGrid(this.song);
     this.host.onState();
+  }
+
+  // ---------- loop and stepping ----------
+  setLoop(a: number, b: number) {
+    const [lo, hi] = a < b ? [a, b] : [b, a];
+    this.loop = hi - lo >= 0.25 ? { a: Math.max(0, lo), b: Math.min(this.duration, hi) } : undefined;
+    this.host.onState();
+  }
+
+  /** Loop point nearest to a lane x position, snapped to the beat grid. */
+  timeAtX(x: number) {
+    const t = this.pos + (x - this.view.headX) / this.view.px;
+    const { origin } = this.grid, spb = this.spb;
+    return Math.max(0, Math.min(this.duration, origin + Math.round((t - origin) / spb) * spb));
+  }
+
+  /** Pause and move to the next (1) or previous (-1) chord, sounding it. */
+  step(dir: 1 | -1) {
+    if (!this.song) return;
+    this.pause();
+    const p = Math.max(this.pos, 0);
+    const c = dir > 0 ? this.chords.find((c) => c.t > p + 1e-3) : this.chords.findLast((c) => c.t < p - 1e-3);
+    if (!c) return;
+    this.seek(c.t);
+    for (const n of c.notes) this.host.playNote(n.midi, Math.min(n.dur, 1.2), n.vel);
   }
 
   /** Index of the first chord at or after `t`. */
@@ -214,8 +304,14 @@ export class Player {
           }
         }
       }
-      this.schedule(this.pos, next);
-      this.pos = next;
+      const lp = this.loop;
+      if (lp && this.pos < lp.b && next >= lp.b) {
+        this.schedule(this.pos, lp.b);
+        this.jump(lp.a);
+      } else {
+        this.schedule(this.pos, next);
+        this.pos = next;
+      }
       if (this.pos >= this.duration) {
         this.pos = this.duration;
         this.pause();
@@ -241,6 +337,11 @@ export class Player {
           this.flashed.set(n.midi, n.t + Math.max(n.dur * 0.9, 0.08));
         }
       }
+    }
+    const { origin, beats } = this.grid, spb = this.spb;
+    for (; origin + this.beat * spb <= to + 1e-6; this.beat++) {
+      const t = origin + this.beat * spb;
+      if ((this.metro || (this.countIn > 0 && t < -1e-6)) && t >= from - 1e-6) this.host.click((((this.beat % beats) + beats) % beats) === 0);
     }
     for (const [m, until] of this.flashed)
       if (to >= until) {
@@ -303,13 +404,32 @@ export class Player {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
     if (!this.song) return;
-    const css = getComputedStyle(document.documentElement);
-    const dim = css.getPropertyValue('--lane-dim').trim() || '#6b7280';
-    const accent = css.getPropertyValue('--accent').trim() || '#2dd4bf';
-    const ok = css.getPropertyValue('--ok').trim() || '#4ade80';
+    if (!this.colors || this.frame++ % 120 === 0) {
+      const css = getComputedStyle(document.documentElement); // cached: this is slow per frame
+      this.colors = {
+        dim: css.getPropertyValue('--lane-dim').trim() || '#6b7280',
+        accent: css.getPropertyValue('--accent').trim() || '#2dd4bf',
+        ok: css.getPropertyValue('--ok').trim() || '#4ade80',
+      };
+    }
+    const { dim, accent, ok } = this.colors;
     const mode = this.host.labelMode();
     const px = (this.pxPerSec * (w < 600 ? 0.75 : 1) * (mode === 'both' ? 1.35 : 1)) / Math.max(this.rate, 0.5);
     const headX = Math.round(w * (w < 600 ? 0.18 : 0.25));
+
+    this.view = { px, headX };
+
+    // Loop region
+    if (this.loop) {
+      const x0 = headX + (this.loop.a - this.pos) * px, x1 = headX + (this.loop.b - this.pos) * px;
+      g.fillStyle = accent;
+      g.globalAlpha = 0.1;
+      g.fillRect(x0, 0, x1 - x0, h);
+      g.globalAlpha = 0.5;
+      g.fillRect(x0 - 1, 0, 2, h);
+      g.fillRect(x1 - 1, 0, 2, h);
+      g.globalAlpha = 1;
+    }
 
     // Playhead
     g.fillStyle = accent;
@@ -317,8 +437,9 @@ export class Player {
 
     // Lead-in countdown
     if (this.pos < 0 && this.playing) {
-      const n = Math.ceil(-this.pos / this.rate);
-      const frac = (-this.pos / this.rate) % 1 || 1;
+      const unit = this.countIn > 0 ? this.spb : this.rate; // beats when counting in, else seconds
+      const n = Math.ceil(-this.pos / unit - 1e-6) || 1;
+      const frac = (-this.pos / unit) % 1 || 1;
       g.save();
       g.globalAlpha = 0.15 + 0.35 * frac;
       g.fillStyle = accent;

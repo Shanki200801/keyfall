@@ -131,6 +131,17 @@ export class Audio {
     if ('triggerAttackRelease' in v) (v as any).triggerAttackRelease(f, Math.max(dur, 0.08), Tone.now(), vel);
   }
 
+  private ticker?: Tone.Synth;
+  /** Metronome tick: a short beep, higher on the first beat of the bar. */
+  click(accent: boolean) {
+    this.ticker ??= new Tone.Synth({
+      oscillator: { type: 'sine' },
+      envelope: { attack: 0.001, decay: 0.04, sustain: 0, release: 0.02 },
+      volume: -8,
+    }).connect(this.vol);
+    this.ticker.triggerAttackRelease(accent ? 1568 : 1046, 0.03, Tone.now());
+  }
+
   setSustain(on: boolean) {
     this.sustain = on;
     if (!on) for (const m of [...this.sounding]) if (!this.held.has(m)) this.release(m);
