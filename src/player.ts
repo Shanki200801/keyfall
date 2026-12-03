@@ -268,6 +268,29 @@ export class Player {
   }
 
   // ---------- lane rendering ----------
+  /** Draw a key letter on a keycap chip. Punctuation (, . ; ' /) is tiny and sits off-centre in its
+   *  line box, so the playhead hid it: centre it by its real bounds and give every key a chip. */
+  private drawKey(g: CanvasRenderingContext2D, txt: string, x: number, y: number, size: number, alpha: number) {
+    const punct = /^[^a-z0-9]$/i.test(txt);
+    const font = g.font, fill = g.fillStyle, ga = g.globalAlpha;
+    const s = size * 1.15;
+    g.globalAlpha = ga * alpha * 0.18;
+    g.fillStyle = '#ffffff';
+    g.beginPath();
+    g.roundRect(x - s / 2, y - s / 2, s, s, s * 0.22);
+    g.fill();
+    g.globalAlpha = ga;
+    g.fillStyle = fill;
+    let dy = 0;
+    if (punct) {
+      g.font = font.replace(/\d+px/, `${Math.round(size * 1.2)}px`).replace(/^\d+/, '800');
+      const m = g.measureText(txt);
+      dy = (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2; // glyph centre to y
+    }
+    g.fillText(txt, x, y + dy);
+    g.font = font;
+  }
+
   private draw() {
     const cv = this.canvas;
     const dpr = window.devicePixelRatio || 1;
@@ -331,7 +354,8 @@ export class Player {
         g.font = `${reach ? 700 : 500} ${Math.round(size * scale * (txt.length > 2 ? 0.7 : 1))}px ui-monospace, SFMono-Regular, Menlo, monospace`;
         g.fillStyle = hit ? ok : past ? dim : isWait && this.pending.has(n.midi) ? accent : reach ? TRACK_COLORS[n.track % 4] : dim;
         if (!reach && !past) g.globalAlpha = 0.75;
-        g.fillText(txt, x, y);
+        if (showKey) this.drawKey(g, txt, x, y, Math.round(size * scale), past ? 0.5 : 1);
+        else g.fillText(txt, x, y);
         if (mode === 'both' && showKey) {
           // Small note name tucked to the right of the key letter.
           const fs = Math.round(size * scale * 0.42);
