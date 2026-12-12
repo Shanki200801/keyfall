@@ -172,6 +172,36 @@ function ensureVisible(midis: number[], strict = false) {
   layout();
 }
 
+/**
+ * Before a song starts: scroll the keys so the song's whole pitch range sits on the mapped keys.
+ * If it can't fit (too wide, or not aligned to a C), pick the octave covering the most notes and
+ * say what transposition would make it fit. ensureVisible still follows the music in that case.
+ */
+function fitRange(midis: number[]) {
+  const viewSpan = piano.highMidi - piano.lowMidi;
+  const span = Math.min(viewSpan, coarse ? viewSpan : KEY_SPAN - 1);
+  let lo = 127, hi = 0;
+  for (const m of midis) { if (m < lo) lo = m; if (m > hi) hi = m; }
+  const { base, covered } = keymap.bestBase(midis, span, MAX_BASE);
+  if (base !== keymap.base) {
+    keymap.base = base;
+    layout();
+  }
+  if (covered === midis.length) return;
+  const note = (msg: string) => {
+    setStatus(msg);
+    setTimeout(() => setStatus(''), 6000);
+  };
+  if (hi - lo <= span) {
+    for (let d = 1; d <= 11; d++)
+      for (const t of [-d, d]) {
+        if (keymap.bestBase(midis.map((m) => m + t), span, MAX_BASE).covered === midis.length)
+          return note(`Song doesn't fit from a C. Transpose ${t > 0 ? '+' : ''}${t} to fit it all on the keys.`);
+      }
+  }
+  note(`Song spans ${noteName(lo)}–${noteName(hi)}, wider than the keys. Keys will follow the music.`);
+}
+
 // ---------------- chord name ----------------
 let hintChord = '';
 function showChord() {
@@ -215,6 +245,7 @@ const player = new Player($<HTMLCanvasElement>('lane'), {
   },
   flash: (m, on) => piano.setDown(m, on || held.has(m)),
   ensureVisible,
+  fitRange,
   onState: updateBar,
   click: (a) => audio.click(a),
   onGrid: (s) => store.set(gridKey(s), s.grid),
