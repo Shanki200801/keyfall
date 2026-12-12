@@ -31,6 +31,22 @@ export class KeyMap {
   inRange(midi: number) {
     return midi >= this.base && midi < this.base + KEY_SPAN;
   }
+  /**
+   * Best C-aligned base for a set of pitches. If one window of `span` semitones holds them all, pick
+   * the one nearest the current base; otherwise the one covering the most notes.
+   */
+  bestBase(midis: number[], span: number, maxBase = 72) {
+    const cover = (b: number) => midis.reduce((n, m) => n + (m >= b && m <= b + span ? 1 : 0), 0);
+    let best = this.base, bestScore = cover(best);
+    for (let b = 12; b <= maxBase; b += 12) {
+      const s = cover(b);
+      if (s > bestScore || (s === bestScore && Math.abs(b - this.base) < Math.abs(best - this.base))) {
+        best = b;
+        bestScore = s;
+      }
+    }
+    return { base: best, covered: bestScore };
+  }
   shift(octaves: number, maxBase = 72) {
     // Keep the mapped range within the 88 keys (A0=21 .. C8=108).
     const next = this.base + octaves * 12;

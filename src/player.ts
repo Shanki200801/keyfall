@@ -11,6 +11,7 @@ export interface PlayerHost {
   setHints(h: Map<number, number>): void;
   flash(midi: number, on: boolean): void;
   ensureVisible(midis: number[], strict: boolean): void; // strict: this chord must become playable
+  fitRange(midis: number[]): void; // scroll the keys to cover the whole song's pitch range
   onState(): void; // play/pause/time changed
   click(accent: boolean): void; // metronome tick
   onGrid(song: Song): void; // beat grid changed by tapping
@@ -92,6 +93,7 @@ export class Player {
   refreshChords() {
     if (!this.song) return;
     this.chords = toChords(this.song);
+    this.fitRange();
     this.seek(this.pos);
   }
 
@@ -109,6 +111,7 @@ export class Player {
   play() {
     if (!this.song) return;
     if (this.pos >= this.duration) this.seek(0);
+    this.fitRange();
     this.playing = true;
     this.prime();
     this.lastFrame = 0;
@@ -122,8 +125,17 @@ export class Player {
     this.playing ? this.pause() : this.play();
   }
 
+  /** Before Play Along / Practice: scroll the keys so the song's whole range is playable if it fits. */
+  private fitRange() {
+    if (!this.song || this.mode === 'demo') return;
+    const midis: number[] = [];
+    for (const c of this.chords) for (const n of c.notes) midis.push(n.midi);
+    if (midis.length) this.host.fitRange(midis);
+  }
+
   setMode(m: Mode) {
     this.mode = m;
+    this.fitRange();
     this.seek(this.pos);
   }
 
