@@ -10,12 +10,12 @@
   },
   "devDependencies": {
     "typescript": "~7.0.2",
-    "vite": "^8.4.0"
+    "vite": "^8.4.2"
   },
   "dependencies": {
     "@tonejs/midi": "^2.0.28",
     "abcjs": "^6.7.3",
-    "fflate": "^0.8.3",
+    "fflate": "^0.8.4",
     "tone": "^15.1.22"
   }
 }
